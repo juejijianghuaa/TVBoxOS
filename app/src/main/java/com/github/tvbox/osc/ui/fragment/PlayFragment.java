@@ -7,6 +7,9 @@ import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.media.MediaFormat;
+import android.media.MediaPlayer;
+import android.media.TimedText;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
@@ -132,6 +135,7 @@ import master.flame.danmaku.ui.widget.DanmakuView;
 import tv.danmaku.ijk.media.player.IMediaPlayer;
 import tv.danmaku.ijk.media.player.IjkTimedText;
 import xyz.doikki.videoplayer.player.AbstractPlayer;
+import xyz.doikki.videoplayer.player.AndroidMediaPlayer;
 import xyz.doikki.videoplayer.player.ProgressManager;
 import xyz.doikki.videoplayer.player.VideoView;
 
@@ -647,6 +651,84 @@ public class PlayFragment extends BaseLazyFragment {
                 && left.trackId == right.trackId;
     }
 
+    /**
+     * 系统播放器没有 ijk/exo 那套 TrackInfo，只能自己按 TrackInfo 数组拼一份（只取音轨）。
+     * selectTrack 的参数就是这个数组的下标，所以 trackId 直接存 i 而不是音轨序号。
+     */
+    private TrackInfo getSystemPlayerTrackInfo(AndroidMediaPlayer player) {
+        TrackInfo data = new TrackInfo();
+        MediaPlayer.TrackInfo[] infos = player.getTrackInfo();
+        if (infos == null) return data;
+        int selectedIndex = player.getSelectedAudioTrack();
+        for (int i = 0; i < infos.length; i++) {
+            MediaPlayer.TrackInfo info = infos[i];
+            if (info == null || info.getTrackType() != MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) continue;
+            TrackInfoBean bean = new TrackInfoBean();
+            bean.language = formatTrackLanguage(info.getLanguage());
+            bean.name = buildSystemTrackName("音轨", data.getAudio().size() + 1, info);
+            bean.trackId = i;
+            bean.index = i;
+            bean.groupIndex = 0;
+            bean.trackGroupId = 0;
+            bean.renderId = 0;
+            bean.selected = selectedIndex == i;
+            data.addAudio(bean);
+        }
+        if (!data.getAudio().isEmpty() && data.getAudioSelected(false) > data.getAudio().size()) {
+            data.getAudio().get(0).selected = true;
+        }
+        return data;
+    }
+
+    /**
+     * 系统播放器的内嵌文本字幕轨，trackId 同样是 TrackInfo 数组下标。
+     */
+    private List<TrackInfoBean> getSystemSubtitleTracks(AndroidMediaPlayer player) {
+        List<TrackInfoBean> tracks = new ArrayList<>();
+        MediaPlayer.TrackInfo[] infos = player.getTrackInfo();
+        if (infos == null) return tracks;
+        for (int i = 0; i < infos.length; i++) {
+            MediaPlayer.TrackInfo info = infos[i];
+            if (info == null) continue;
+            int type = info.getTrackType();
+            boolean isText = type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
+                    || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+                    && type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE);
+            if (!isText) continue;
+            TrackInfoBean bean = new TrackInfoBean();
+            bean.language = formatTrackLanguage(info.getLanguage());
+            bean.name = buildSystemTrackName("字幕", tracks.size() + 1, info);
+            bean.trackId = i;
+            bean.index = i;
+            bean.selected = tracks.isEmpty();
+            tracks.add(bean);
+        }
+        return tracks;
+    }
+
+    private String formatTrackLanguage(String language) {
+        if (language == null || language.isEmpty() || "und".equals(language)) return "";
+        return language;
+    }
+
+    private String buildSystemTrackName(String prefix, int index, MediaPlayer.TrackInfo info) {
+        StringBuilder name = new StringBuilder(prefix).append(index);
+        String language = formatTrackLanguage(info.getLanguage());
+        if (!language.isEmpty()) name.append(" · ").append(language);
+        // 部分厂商的 TrackInfo 里 format 字段不全，取不到就只显示序号和语言
+        try {
+            MediaFormat format = info.getFormat();
+            if (format != null) {
+                String mime = format.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.contains("/")) name.append(" · ").append(mime.substring(mime.indexOf('/') + 1));
+                if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) name.append(" · ").append(format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)).append("ch");
+                if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) name.append(" · ").append(format.getInteger(MediaFormat.KEY_SAMPLE_RATE)).append("Hz");
+            }
+        } catch (Exception ignored) {
+        }
+        return name.toString();
+    }
+
     void selectMyAudioTrack() {
         AbstractPlayer mediaPlayer = mVideoView.getMediaPlayer();
         TrackInfo trackInfo = null;
@@ -655,6 +737,9 @@ public class PlayFragment extends BaseLazyFragment {
         }
         if (mediaPlayer instanceof ExoPlayer) {
             trackInfo = ((ExoPlayer)mediaPlayer).getTrackInfo();
+        }
+        if (mediaPlayer instanceof AndroidMediaPlayer) {
+            trackInfo = getSystemPlayerTrackInfo((AndroidMediaPlayer) mediaPlayer);
         }
         if (trackInfo == null) {
             Toast.makeText(mContext, "没有音轨", Toast.LENGTH_SHORT).show();
@@ -670,6 +755,16 @@ public class PlayFragment extends BaseLazyFragment {
                 try {
                     for (TrackInfoBean audio : bean) {
                         audio.selected = isSameTrack(audio, value);
+                    }
+                    if (mediaPlayer instanceof AndroidMediaPlayer) {
+                        // 系统播放器自己是原子切轨，不用暂停重定位
+                        try {
+                            ((AndroidMediaPlayer) mediaPlayer).selectTrack(value.trackId);
+                        } catch (Exception e) {
+                            Toast.makeText(mContext, "切换音轨失败，该片源不支持", Toast.LENGTH_SHORT).show();
+                        }
+                        dialog.dismiss();
+                        return;
                     }
                     mediaPlayer.pause();
                     long progress = mediaPlayer.getCurrentPosition();//保存当前进度，ijk 切换轨道 会有快进几秒
@@ -769,16 +864,21 @@ public class PlayFragment extends BaseLazyFragment {
     void selectMyInternalSubtitle() {
         AbstractPlayer mediaPlayer = mVideoView.getMediaPlayer();
         TrackInfo trackInfo = null;
-        if (mediaPlayer instanceof IjkMediaPlayer) {
-            trackInfo = ((IjkMediaPlayer) mediaPlayer).getTrackInfo();
-        } else if (mediaPlayer instanceof ExoPlayer) {
-            trackInfo = ((ExoPlayer) mediaPlayer).getTrackInfo();
+        List<TrackInfoBean> bean;
+        if (mediaPlayer instanceof AndroidMediaPlayer) {
+            bean = getSystemSubtitleTracks((AndroidMediaPlayer) mediaPlayer);
+        } else {
+            if (mediaPlayer instanceof IjkMediaPlayer) {
+                trackInfo = ((IjkMediaPlayer) mediaPlayer).getTrackInfo();
+            } else if (mediaPlayer instanceof ExoPlayer) {
+                trackInfo = ((ExoPlayer) mediaPlayer).getTrackInfo();
+            }
+            if (trackInfo == null) {
+                Toast.makeText(mContext, "没有内置字幕", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            bean = trackInfo.getSubtitle();
         }
-        if (trackInfo == null) {
-            Toast.makeText(mContext, "没有内置字幕", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        List<TrackInfoBean> bean = trackInfo.getSubtitle();
         if (bean.size() < 1) return;
         SelectDialog<TrackInfoBean> dialog = new SelectDialog<>(getActivity());
         dialog.setTip("切换内置字幕");
@@ -813,6 +913,17 @@ public class PlayFragment extends BaseLazyFragment {
                         ((ExoPlayer) mediaPlayer).setInternalSubtitleDelay(SubtitleHelper.getTimeDelay());
                         mController.mExoSubtitleView.setVisibility(View.VISIBLE);
                         applyExoSubtitleSettings();
+                    } else if (mediaPlayer instanceof AndroidMediaPlayer) {
+                        // 系统播放器只能显示内嵌字幕，延时调整不支持（回调不带时间戳）
+                        mController.mSubtitleView.setVisibility(View.VISIBLE);
+                        mController.mSubtitleView.destroy();
+                        mController.mSubtitleView.clearSubtitleCache();
+                        mController.mSubtitleView.isInternal = true;
+                        try {
+                            ((AndroidMediaPlayer) mediaPlayer).selectTrack(value.trackId);
+                        } catch (Exception e) {
+                            Toast.makeText(mContext, "该片源不支持内置字幕", Toast.LENGTH_SHORT).show();
+                        }
                     }
                     dialog.dismiss();
                 } catch (Exception e) {
@@ -834,7 +945,7 @@ public class PlayFragment extends BaseLazyFragment {
             public boolean areContentsTheSame(@NonNull @NotNull TrackInfoBean oldItem, @NonNull @NotNull TrackInfoBean newItem) {
                 return isSameTrack(oldItem, newItem);
             }
-        }, bean, trackInfo.getSubtitleSelected(false));
+        }, bean, trackInfo == null ? 0 : trackInfo.getSubtitleSelected(false));
         dialog.show();
     }
 
@@ -1105,6 +1216,22 @@ public class PlayFragment extends BaseLazyFragment {
                 applyExoSubtitleSettings();
             }
             exoPlayer.loadDefaultTrack(progressKey);
+        }
+        if (mediaPlayer instanceof AndroidMediaPlayer) {
+            AndroidMediaPlayer systemPlayer = (AndroidMediaPlayer) mediaPlayer;
+            if (!getSystemSubtitleTracks(systemPlayer).isEmpty()) {
+                mController.mSubtitleView.hasInternal = true;
+                systemPlayer.setOnTimedTextListener(new MediaPlayer.OnTimedTextListener() {
+                    @Override
+                    public void onTimedText(MediaPlayer mp, TimedText text) {
+                        if (text == null || TextUtils.isEmpty(text.getText())) return;
+                        if (!mController.mSubtitleView.isInternal) return;
+                        com.github.tvbox.osc.subtitle.model.Subtitle subtitle = new com.github.tvbox.osc.subtitle.model.Subtitle();
+                        subtitle.content = text.getText();
+                        mController.mSubtitleView.onSubtitleChanged(subtitle);
+                    }
+                });
+            }
         }
         if (!TextUtils.isEmpty(playLyric)) {
             mController.mLyricView.setSubtitlePath(playLyric);
@@ -1380,9 +1507,6 @@ public class PlayFragment extends BaseLazyFragment {
         try {
             if (!mVodPlayerCfg.has("pl")) {
                 mVodPlayerCfg.put("pl", (sourceBean.getPlayerType() == -1) ? (int)Hawk.get(HawkConfig.PLAY_TYPE, 2) : sourceBean.getPlayerType());
-            }
-            if (mVodPlayerCfg.optInt("pl", 2) == 0) {
-                mVodPlayerCfg.put("pl", 2);
             }
             mVodPlayerCfg.put("pr", Hawk.get(HawkConfig.PLAY_RENDER, 0));
             if (!mVodPlayerCfg.has("ijk")) {

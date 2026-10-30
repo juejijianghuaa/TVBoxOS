@@ -12,7 +12,7 @@ import com.github.tvbox.osc.player.thirdparty.Kodi;
 import com.github.tvbox.osc.player.thirdparty.MXPlayer;
 import com.github.tvbox.osc.player.thirdparty.ReexPlayer;
 import com.github.tvbox.osc.player.thirdparty.RemoteTVBox;
-import com.github.tvbox.osc.player.thirdparty.VlcPlayer;
+import com.github.tvbox.osc.player.thirdparty.ExternalPlayer;
 import com.orhanobut.hawk.Hawk;
 
 import org.json.JSONException;
@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 
 import tv.danmaku.ijk.media.player.IjkLibLoader;
+import xyz.doikki.videoplayer.player.AndroidMediaPlayerFactory;
 import xyz.doikki.videoplayer.player.PlayerFactory;
 import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.render.RenderViewFactory;
@@ -72,7 +73,7 @@ public class PlayerHelper {
         } else if (playerType == 2) {
             playerFactory = ExoMediaPlayerFactory.create();
         } else {
-            playerFactory = ExoMediaPlayerFactory.create();
+            playerFactory = AndroidMediaPlayerFactory.create();
         }
         RenderViewFactory renderViewFactory = null;
         switch (renderType) {
@@ -118,7 +119,7 @@ public class PlayerHelper {
         } else if (playType == 2) {
             playerFactory = ExoMediaPlayerFactory.create();
         } else {
-            playerFactory = ExoMediaPlayerFactory.create();
+            playerFactory = AndroidMediaPlayerFactory.create();
         }
         int renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0);
         RenderViewFactory renderViewFactory = null;
@@ -158,7 +159,7 @@ public class PlayerHelper {
         if (playersInfo.containsKey(playType)) {
             return playersInfo.get(playType);
         } else {
-            return "EXO播放器";
+            return "系统播放器";
         }
     }
 
@@ -166,13 +167,14 @@ public class PlayerHelper {
     public static HashMap<Integer, String> getPlayersInfo() {
         if (mPlayersInfo == null) {
             HashMap<Integer, String> playersInfo = new HashMap<>();
+            playersInfo.put(0, "系统播放器");
             playersInfo.put(1, "IJK播放器");
             playersInfo.put(2, "EXO播放器");
             playersInfo.put(10, "MX播放器");
             playersInfo.put(11, "Reex播放器");
             playersInfo.put(12, "Kodi播放器");
             playersInfo.put(13, "附近TVBox");
-            playersInfo.put(14, "VLC播放器");
+            playersInfo.put(14, "外部播放器");
             mPlayersInfo = playersInfo;
         }
         return mPlayersInfo;
@@ -182,13 +184,14 @@ public class PlayerHelper {
     public static HashMap<Integer, Boolean> getPlayersExistInfo() {
         if (mPlayersExistInfo == null) {
             HashMap<Integer, Boolean> playersExist = new HashMap<>();
+            playersExist.put(0, true);
             playersExist.put(1, true);
             playersExist.put(2, true);
             playersExist.put(10, MXPlayer.getPackageInfo() != null);
             playersExist.put(11, ReexPlayer.getPackageInfo() != null);
             playersExist.put(12, Kodi.getPackageInfo() != null);
             playersExist.put(13, RemoteTVBox.getAvalible() != null);
-            playersExist.put(14, VlcPlayer.getPackageInfo() != null);
+            playersExist.put(14, ExternalPlayer.isAvailable());
             mPlayersExistInfo = playersExist;
         }
         return mPlayersExistInfo;
@@ -238,7 +241,7 @@ public class PlayerHelper {
                 break;
             }
             case 14: {
-                callResult = VlcPlayer.run(activity, url, title, subtitle, progress);
+                callResult = ExternalPlayer.run(activity, url, title);
                 break;
             }
         }

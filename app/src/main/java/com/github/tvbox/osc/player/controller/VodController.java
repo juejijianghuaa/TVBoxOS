@@ -1188,7 +1188,7 @@ public class VodController extends BaseController {
             int end = mPlayerConfig.getInt("et");
             mPlayerTimeStartBtn.setText(start == 0 ? "片头" : stringForTime(start * 1000));
             mPlayerTimeSkipBtn.setText(end == 0 ? "片尾" : stringForTime(end * 1000));
-            mAudioTrackBtn.setVisibility((playerType == 1 || playerType == 2) ? VISIBLE : GONE);
+            mAudioTrackBtn.setVisibility((playerType == 0 || playerType == 1 || playerType == 2) ? VISIBLE : GONE);
             mVideoTrackBtn.setVisibility((playerType == 1 || playerType == 2) ? VISIBLE : GONE);
         } catch (JSONException e) {
             e.printStackTrace();
