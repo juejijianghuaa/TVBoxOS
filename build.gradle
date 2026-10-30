@@ -25,6 +25,9 @@ buildscript {
 
 allprojects {
     repositories {
+        // 国内优先走阿里云镜像，避免 mavenCentral 拉大包超时
+        maven { url "https://maven.aliyun.com/repository/google" }
+        maven { url "https://maven.aliyun.com/repository/public" }
         google()
         mavenCentral()
         maven {

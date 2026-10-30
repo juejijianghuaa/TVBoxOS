@@ -63,6 +63,7 @@ import com.github.tvbox.osc.player.MyVideoView;
 import com.github.tvbox.osc.player.MusicPlaybackService;
 import com.github.tvbox.osc.player.TrackInfo;
 import com.github.tvbox.osc.player.TrackInfoBean;
+import com.github.tvbox.osc.player.VlcMediaPlayer;
 import com.github.tvbox.osc.player.controller.VodController;
 import com.github.tvbox.osc.player.danmu.DanmuLoadController;
 import com.github.tvbox.osc.server.ControlManager;
@@ -652,6 +653,45 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     /**
+     * libvlc 自己维护轨列表，trackId 用的是 libvlc 的 track id（不是数组下标）。
+     */
+    private TrackInfo getVlcTrackInfo(VlcMediaPlayer player) {
+        TrackInfo data = new TrackInfo();
+        org.videolan.libvlc.MediaPlayer.TrackDescription[] audioTracks = player.getAudioTracks();
+        int currentAudio = player.getAudioTrack();
+        if (audioTracks != null) {
+            for (org.videolan.libvlc.MediaPlayer.TrackDescription track : audioTracks) {
+                // id < 0 是 libvlc 的“Disable”伪轨道，不列出来
+                if (track == null || track.id < 0) continue;
+                TrackInfoBean bean = new TrackInfoBean();
+                bean.trackId = track.id;
+                bean.name = "音轨" + (data.getAudio().size() + 1) + " · " + track.name;
+                bean.selected = track.id == currentAudio;
+                data.addAudio(bean);
+            }
+        }
+        org.videolan.libvlc.MediaPlayer.TrackDescription[] videoTracks = player.getVideoTracks();
+        int currentVideo = player.getVideoTrack();
+        if (videoTracks != null) {
+            for (org.videolan.libvlc.MediaPlayer.TrackDescription track : videoTracks) {
+                if (track == null || track.id < 0) continue;
+                TrackInfoBean bean = new TrackInfoBean();
+                bean.trackId = track.id;
+                bean.name = "视轨" + (data.getVideo().size() + 1) + " · " + track.name;
+                bean.selected = track.id == currentVideo;
+                data.addVideo(bean);
+            }
+        }
+        if (!data.getAudio().isEmpty() && data.getAudioSelected(false) > data.getAudio().size()) {
+            data.getAudio().get(0).selected = true;
+        }
+        if (!data.getVideo().isEmpty() && data.getVideoSelected(false) > data.getVideo().size()) {
+            data.getVideo().get(0).selected = true;
+        }
+        return data;
+    }
+
+    /**
      * 系统播放器没有 ijk/exo 那套 TrackInfo，只能自己按 TrackInfo 数组拼一份（只取音轨）。
      * selectTrack 的参数就是这个数组的下标，所以 trackId 直接存 i 而不是音轨序号。
      */
@@ -741,6 +781,9 @@ public class PlayFragment extends BaseLazyFragment {
         if (mediaPlayer instanceof AndroidMediaPlayer) {
             trackInfo = getSystemPlayerTrackInfo((AndroidMediaPlayer) mediaPlayer);
         }
+        if (mediaPlayer instanceof VlcMediaPlayer) {
+            trackInfo = getVlcTrackInfo((VlcMediaPlayer) mediaPlayer);
+        }
         if (trackInfo == null) {
             Toast.makeText(mContext, "没有音轨", Toast.LENGTH_SHORT).show();
             return;
@@ -763,6 +806,11 @@ public class PlayFragment extends BaseLazyFragment {
                         } catch (Exception e) {
                             Toast.makeText(mContext, "切换音轨失败，该片源不支持", Toast.LENGTH_SHORT).show();
                         }
+                        dialog.dismiss();
+                        return;
+                    }
+                    if (mediaPlayer instanceof VlcMediaPlayer) {
+                        ((VlcMediaPlayer) mediaPlayer).setAudioTrack(value.trackId);
                         dialog.dismiss();
                         return;
                     }
@@ -808,6 +856,8 @@ public class PlayFragment extends BaseLazyFragment {
             trackInfo = ((IjkMediaPlayer) mediaPlayer).getTrackInfo();
         } else if (mediaPlayer instanceof ExoPlayer) {
             trackInfo = ((ExoPlayer) mediaPlayer).getTrackInfo();
+        } else if (mediaPlayer instanceof VlcMediaPlayer) {
+            trackInfo = getVlcTrackInfo((VlcMediaPlayer) mediaPlayer);
         }
         if (trackInfo == null || trackInfo.getVideo().isEmpty()) {
             Toast.makeText(mContext, "没有视轨", Toast.LENGTH_SHORT).show();
@@ -822,6 +872,11 @@ public class PlayFragment extends BaseLazyFragment {
                 try {
                     for (TrackInfoBean track : tracks) {
                         track.selected = isSameTrack(track, value);
+                    }
+                    if (mediaPlayer instanceof VlcMediaPlayer) {
+                        ((VlcMediaPlayer) mediaPlayer).setVideoTrack(value.trackId);
+                        dialog.dismiss();
+                        return;
                     }
                     mediaPlayer.pause();
                     long progress = mediaPlayer.getCurrentPosition();

@@ -10,6 +10,7 @@ import com.github.tvbox.osc.player.IjkMediaPlayer;
 import com.github.tvbox.osc.player.render.SurfaceRenderViewFactory;
 import com.github.tvbox.osc.player.thirdparty.Kodi;
 import com.github.tvbox.osc.player.thirdparty.MXPlayer;
+import com.github.tvbox.osc.player.VlcMediaPlayerFactory;
 import com.github.tvbox.osc.player.thirdparty.ReexPlayer;
 import com.github.tvbox.osc.player.thirdparty.RemoteTVBox;
 import com.github.tvbox.osc.player.thirdparty.ExternalPlayer;
@@ -72,6 +73,10 @@ public class PlayerHelper {
             }
         } else if (playerType == 2) {
             playerFactory = ExoMediaPlayerFactory.create();
+        } else if (playerType == 3) {
+            playerFactory = VlcMediaPlayerFactory.create();
+            // libvlc 的出图路径按 SurfaceView 设计，这里不跟随全局渲染设置
+            renderType = 1;
         } else {
             playerFactory = AndroidMediaPlayerFactory.create();
         }
@@ -118,10 +123,13 @@ public class PlayerHelper {
             }
         } else if (playType == 2) {
             playerFactory = ExoMediaPlayerFactory.create();
+        } else if (playType == 3) {
+            playerFactory = VlcMediaPlayerFactory.create();
         } else {
             playerFactory = AndroidMediaPlayerFactory.create();
         }
         int renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0);
+        if (playType == 3) renderType = 1;
         RenderViewFactory renderViewFactory = null;
         switch (renderType) {
             case 0:
@@ -170,6 +178,7 @@ public class PlayerHelper {
             playersInfo.put(0, "系统播放器");
             playersInfo.put(1, "IJK播放器");
             playersInfo.put(2, "EXO播放器");
+            playersInfo.put(3, "VLC播放器");
             playersInfo.put(10, "MX播放器");
             playersInfo.put(11, "Reex播放器");
             playersInfo.put(12, "Kodi播放器");
@@ -187,6 +196,7 @@ public class PlayerHelper {
             playersExist.put(0, true);
             playersExist.put(1, true);
             playersExist.put(2, true);
+            playersExist.put(3, true);
             playersExist.put(10, MXPlayer.getPackageInfo() != null);
             playersExist.put(11, ReexPlayer.getPackageInfo() != null);
             playersExist.put(12, Kodi.getPackageInfo() != null);

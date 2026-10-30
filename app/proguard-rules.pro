@@ -243,6 +243,11 @@
 # Nano
 -keep class fi.iki.elonen.** { *; }
 
+# libvlc
+-keep class org.videolan.libvlc.** { *; }
+-keep class org.videolan.libvlc.interfaces.** { *; }
+-dontwarn org.videolan.libvlc.**
+
 # Python支持
 #-keep public class com.undcover.freedom.pyramid.** { *; }
 #-dontwarn com.undcover.freedom.pyramid.**
