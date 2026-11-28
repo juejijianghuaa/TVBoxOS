@@ -73,6 +73,7 @@ import java.io.File;
 import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -277,28 +278,9 @@ public class HomeActivity extends BaseActivity {
             @Override
             public void onClick(View v) {
                 FastClickCheckUtil.check(v);
-                if(dataInitOk && jarInitOk){
-                    String jar=ApiConfig.get().getHomeSourceBean().getJar();
-                    String jarUrl=!jar.isEmpty()?jar:ApiConfig.get().getSpider();
-                    String jarSource = jarUrl.split(";md5;")[0];
-                    File cspCacheDir = new File(FileUtils.getFilePath() + "/csp/" + MD5.string2MD5(jarSource) + ".jar");
-                    File jarCacheDir = new File(FileUtils.getCachePath() + "/jar/" + MD5.string2MD5(jarSource) + ".jar");
-                    File jarFullCacheDir = new File(FileUtils.getCachePath() + "/jar/" + MD5.string2MD5(jarUrl) + ".jar");
-                    Toast.makeText(mContext, "缓存已清除", Toast.LENGTH_LONG).show();
-                    new Thread(() -> {
-                        try {
-                            FileUtils.deleteFile(cspCacheDir);
-                            FileUtils.deleteFile(jarCacheDir);
-                            FileUtils.deleteFile(jarFullCacheDir);
-                            FileUtils.clearSpiderCacheFiles();
-                            ApiConfig.get().clearSpiderCache();
-                            refreshHome();
-                        } catch (Exception e) {
-                            e.printStackTrace();
-                        }
-                    }).start();
-
-                }else {
+                if (dataInitOk && jarInitOk) {
+                    showTitleQuickMenu();
+                } else {
                     jumpActivity(SettingActivity.class);
                 }
             }
@@ -610,7 +592,7 @@ public class HomeActivity extends BaseActivity {
         // 如果处于 VOD 删除模式，则退出该模式并刷新界面
         if (HawkConfig.hotVodDelete) {
             HawkConfig.hotVodDelete = false;
-            UserFragment.homeHotVodAdapter.notifyDataSetChanged();
+            EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HOME_HOT_DELETE_EXIT));
             return;
         }
 
@@ -637,9 +619,9 @@ public class HomeActivity extends BaseActivity {
             } else {
                 doExit();
             }
-        } else if (baseLazyFragment instanceof UserFragment && UserFragment.tvHotList.canScrollVertically(-1)) {
+        } else if (baseLazyFragment instanceof UserFragment && ((UserFragment) baseLazyFragment).canScrollHotListUp()) {
             // 如果 UserFragment 列表可以向上滚动，则滚动到顶部
-            UserFragment.tvHotList.scrollToPosition(0);
+            ((UserFragment) baseLazyFragment).scrollHotListToTop();
             this.mGridView.setSelection(0);
         } else {
             doExit();
@@ -736,7 +718,7 @@ public class HomeActivity extends BaseActivity {
     };
 
     private long menuKeyDownTime = 0;
-    private static final long LONG_PRESS_THRESHOLD = 2000; // 设置长按的阈值，单位是毫秒
+    private static final long LONG_PRESS_THRESHOLD = 900; // 长按菜单键进设置阈值（毫秒）
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (topHide < 0)
@@ -878,11 +860,69 @@ public class HomeActivity extends BaseActivity {
         refreshHome(true);
     }
 
+    private void showTitleQuickMenu() {
+        if (isActivityUnavailable()) return;
+        List<String> actions = Arrays.asList("切换首页源", "刷新首页", "打开设置", "清除爬虫缓存");
+        SelectDialog<String> dialog = new SelectDialog<>(HomeActivity.this);
+        dialog.setTip("快捷操作");
+        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
+            @Override
+            public void click(String value, int pos) {
+                dialog.dismiss();
+                if (pos == 0) {
+                    showSiteSwitch();
+                } else if (pos == 1) {
+                    refreshHomeSort();
+                } else if (pos == 2) {
+                    jumpActivity(SettingActivity.class);
+                } else if (pos == 3) {
+                    clearSpiderJarCacheAndRefresh();
+                }
+            }
+
+            @Override
+            public String getDisplay(String val) {
+                return val;
+            }
+        }, new DiffUtil.ItemCallback<String>() {
+            @Override
+            public boolean areItemsTheSame(@NonNull String oldItem, @NonNull String newItem) {
+                return oldItem.equals(newItem);
+            }
+
+            @Override
+            public boolean areContentsTheSame(@NonNull String oldItem, @NonNull String newItem) {
+                return oldItem.equals(newItem);
+            }
+        }, actions, 0);
+        dialog.show();
+    }
+
+    private void clearSpiderJarCacheAndRefresh() {
+        String jar = ApiConfig.get().getHomeSourceBean().getJar();
+        String jarUrl = !jar.isEmpty() ? jar : ApiConfig.get().getSpider();
+        String jarSource = jarUrl.split(";md5;")[0];
+        File cspCacheDir = new File(FileUtils.getFilePath() + "/csp/" + MD5.string2MD5(jarSource) + ".jar");
+        File jarCacheDir = new File(FileUtils.getCachePath() + "/jar/" + MD5.string2MD5(jarSource) + ".jar");
+        File jarFullCacheDir = new File(FileUtils.getCachePath() + "/jar/" + MD5.string2MD5(jarUrl) + ".jar");
+        Toast.makeText(mContext, "缓存已清除", Toast.LENGTH_LONG).show();
+        new Thread(() -> {
+            try {
+                FileUtils.deleteFile(cspCacheDir);
+                FileUtils.deleteFile(jarCacheDir);
+                FileUtils.deleteFile(jarFullCacheDir);
+                FileUtils.clearSpiderCacheFiles();
+                ApiConfig.get().clearSpiderCache();
+                refreshHome();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }).start();
+    }
+
     private void refreshHomeSort() {
         refreshHomeRec = true;
-        if (UserFragment.homeHotVodAdapter != null) {
-            UserFragment.homeHotVodAdapter.setNewData(new ArrayList<Movie.Video>());
-        }
+        EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HOME_REC_CLEAR));
         SourceBean home = ApiConfig.get().getHomeSourceBean();
         if (home != null) {
             SourceViewModel.clearSortCache(home.getKey());
@@ -894,8 +934,8 @@ public class HomeActivity extends BaseActivity {
         if (!refreshHomeRec) return;
         refreshHomeRec = false;
         if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) != 1) return;
-        if (absXml == null || absXml.videoList == null || UserFragment.homeHotVodAdapter == null) return;
-        UserFragment.homeHotVodAdapter.setNewData(absXml.videoList);
+        if (absXml == null || absXml.videoList == null) return;
+        EventBus.getDefault().post(new RefreshEvent(RefreshEvent.TYPE_HOME_REC_UPDATE, absXml.videoList));
     }
 
     private void refreshHome(final boolean restart)

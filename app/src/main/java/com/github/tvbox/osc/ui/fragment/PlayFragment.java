@@ -2097,12 +2097,14 @@ public class PlayFragment extends BaseLazyFragment {
     {
         if(show){
             String playTitleInfo= "";
+            String vodName = "";
             if(mVodInfo!=null){
+                vodName = mVodInfo.name;
                 playTitleInfo = mVodInfo.name + " " + mVodInfo.seriesMap.get(mVodInfo.playFlag).get(mVodInfo.playIndex).name;
             }
-            mController.setTitle(playTitleInfo);
+            mController.setTitle(vodName, playTitleInfo);
         }else {
-            mController.setTitle("");
+            mController.setTitle("", "");
         }
     }
 
@@ -2125,7 +2127,7 @@ public class PlayFragment extends BaseLazyFragment {
             setTip("正在获取播放信息", true, false);
         }
         String playTitleInfo = mVodInfo.name + " " + vs.name;
-        mController.setTitle(playTitleInfo);
+        mController.setTitle(mVodInfo.name, playTitleInfo);
 
         stopParse();
         playbackStarted = false;

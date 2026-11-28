@@ -38,21 +38,13 @@ public class GridAdapter extends BaseQuickAdapter<Movie.Video, BaseViewHolder> {
             helper.setText(R.id.tvName, item.name);
             ImageView ivThumb = helper.getView(R.id.ivThumb);
             String pic = item.pic == null ? "" : item.pic.trim();
-            if (!TextUtils.isEmpty(pic)) {
-                if (ImgUtil.isBase64Image(pic)) {
-                    ivThumb.setImageBitmap(ImgUtil.decodeBase64ToBitmap(pic));
-                } else {
-                    int roundingRadius = AutoSizeUtils.mm2px(mContext, 10);
-                    int imageWidth = AutoSizeUtils.mm2px(mContext, 240);
-                    int imageHeight = AutoSizeUtils.mm2px(mContext, 336);
-                    if (style != null) {
-                        ImgUtil.load(pic, ivThumb, roundingRadius, imageWidth, imageHeight, item.name, ImageView.ScaleType.FIT_XY);
-                    } else {
-                        ImgUtil.load(pic, ivThumb, roundingRadius, imageWidth, imageHeight, item.name);
-                    }
-                }
+            if (!TextUtils.isEmpty(pic) && ImgUtil.isBase64Image(pic)) {
+                ivThumb.setImageBitmap(ImgUtil.decodeBase64ToBitmap(pic));
             } else {
-                ivThumb.setImageDrawable(ImgUtil.createTextDrawable(item.name));
+                int roundingRadius = AutoSizeUtils.mm2px(mContext, 10);
+                int imageWidth = AutoSizeUtils.mm2px(mContext, 240);
+                int imageHeight = AutoSizeUtils.mm2px(mContext, 336);
+                ImgUtil.loadPoster(pic, ivThumb, roundingRadius, imageWidth, imageHeight, item.name, true);
             }
             return;
         }
@@ -84,21 +76,13 @@ public class GridAdapter extends BaseQuickAdapter<Movie.Video, BaseViewHolder> {
             newHeight = (int) (newWidth / style.ratio);
         }
         String pic = item.pic == null ? "" : item.pic.trim();
-        if (!TextUtils.isEmpty(pic)) {
-            if (ImgUtil.isBase64Image(pic)) {
-                ivThumb.setImageBitmap(ImgUtil.decodeBase64ToBitmap(pic));
-            } else {
-                int roundingRadius = AutoSizeUtils.mm2px(mContext, 10);
-                int imageWidth = AutoSizeUtils.mm2px(mContext, newWidth);
-                int imageHeight = AutoSizeUtils.mm2px(mContext, newHeight);
-                if (style != null) {
-                    ImgUtil.load(pic, ivThumb, roundingRadius, imageWidth, imageHeight, item.name, ImageView.ScaleType.FIT_XY);
-                } else {
-                    ImgUtil.load(pic, ivThumb, roundingRadius, imageWidth, imageHeight, item.name);
-                }
-            }
+        if (!TextUtils.isEmpty(pic) && ImgUtil.isBase64Image(pic)) {
+            ivThumb.setImageBitmap(ImgUtil.decodeBase64ToBitmap(pic));
         } else {
-            ivThumb.setImageDrawable(ImgUtil.createTextDrawable(item.name));
+            int roundingRadius = AutoSizeUtils.mm2px(mContext, 10);
+            int imageWidth = AutoSizeUtils.mm2px(mContext, newWidth);
+            int imageHeight = AutoSizeUtils.mm2px(mContext, newHeight);
+            ImgUtil.loadPoster(pic, ivThumb, roundingRadius, imageWidth, imageHeight, item.name, true);
         }
         applyStyleToImage(ivThumb);
     }

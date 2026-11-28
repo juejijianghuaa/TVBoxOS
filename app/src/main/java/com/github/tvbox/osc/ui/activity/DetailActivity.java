@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.PointF;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Html;
@@ -25,11 +26,20 @@ import android.widget.Toast;
 import android.content.ClipboardManager;
 import android.content.ClipData;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.fragment.app.FragmentContainerView;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
 import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.chad.library.adapter.base.BaseViewHolder;
 import com.github.tvbox.osc.R;
@@ -42,18 +52,23 @@ import com.github.tvbox.osc.bean.SourceBean;
 import com.github.tvbox.osc.bean.VodInfo;
 import com.github.tvbox.osc.cache.RoomDataManger;
 import com.github.tvbox.osc.event.RefreshEvent;
+import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
 import com.github.tvbox.osc.ui.adapter.SeriesAdapter;
 import com.github.tvbox.osc.ui.adapter.SeriesFlagAdapter;
-import com.github.tvbox.osc.ui.dialog.DescDialog;
 import com.github.tvbox.osc.ui.dialog.QuickSearchDialog;
+import com.github.tvbox.osc.ui.dialog.RichDetailDialog;
+import com.github.tvbox.osc.ui.dialog.SelectDialog;
 import com.github.tvbox.osc.ui.fragment.PlayFragment;
 import com.github.tvbox.osc.util.DefaultConfig;
+import com.github.tvbox.osc.util.DoubanDetailHelper;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.ImgUtil;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.MD5;
 import com.github.tvbox.osc.util.SearchHelper;
 import com.github.tvbox.osc.util.SubtitleHelper;
+import com.github.tvbox.osc.util.TmdbHelper;
 import com.github.tvbox.osc.viewmodel.SourceViewModel;
 import com.lzy.okgo.OkGo;
 import com.orhanobut.hawk.Hawk;
@@ -103,7 +118,12 @@ public class DetailActivity extends BaseActivity {
     private PlayFragment playFragment = null;
     private View thumbContainer;
     private ImageView ivThumb;
+    private ImageView ivDetailBackdrop;
+    private View vDetailBackdropScrim;
+    private ImageView ivDetailLogo;
     private TextView tvName;
+    private TextView tvScore;
+    private TextView tvTagline;
     private TextView tvYear;
     private TextView tvSite;
     private TextView tvArea;
@@ -184,8 +204,13 @@ public class DetailActivity extends BaseActivity {
         applyPreviewRoundCorners();
         thumbContainer = findViewById(R.id.thumbContainer);
         ivThumb = findViewById(R.id.ivThumb);
+        ivDetailBackdrop = findViewById(R.id.ivDetailBackdrop);
+        vDetailBackdropScrim = findViewById(R.id.vDetailBackdropScrim);
+        ivDetailLogo = findViewById(R.id.ivDetailLogo);
         applyThumbPreviewStyle();
         tvName = findViewById(R.id.tvName);
+        tvScore = findViewById(R.id.tvScore);
+        tvTagline = findViewById(R.id.tvTagline);
         tvYear = findViewById(R.id.tvYear);
         tvSite = findViewById(R.id.tvSite);
         tvArea = findViewById(R.id.tvArea);
@@ -408,15 +433,29 @@ public class DetailActivity extends BaseActivity {
         tvDesc.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        FastClickCheckUtil.check(v);
-                        DescDialog dialog = new DescDialog(mContext);
-                        dialog.setDescribe(removeHtmlTag(mVideo.des));
-                        dialog.show();
-                    }
-                });
+                FastClickCheckUtil.check(v);
+                openRichDetailDialog();
+            }
+        });
+        tvDes.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                openRichDetailDialog();
+            }
+        });
+        tvActor.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                openPeopleSearchMenu("搜索演员作品", tvActor.getText().toString().replace("演员：", ""));
+            }
+        });
+        tvDirector.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                openPeopleSearchMenu("搜索导演作品", tvDirector.getText().toString().replace("导演：", ""));
             }
         });
 
@@ -915,6 +954,7 @@ public class DetailActivity extends BaseActivity {
                     } else {
                         ivThumb.setImageDrawable(com.github.tvbox.osc.util.ImgUtil.createTextDrawable(mVideo.name));
                     }
+                    loadCinemaMetadata(mVideo.name, mVideo.year > 0 ? String.valueOf(mVideo.year) : "");
 
                     if (vodInfo.seriesMap != null && vodInfo.seriesMap.size() > 0) {
                         mGridViewFlag.setVisibility(View.VISIBLE);
@@ -1013,6 +1053,10 @@ public class DetailActivity extends BaseActivity {
             Bundle bundle = intent.getExtras();
             vod_name=bundle.getString("title", "");
             vod_picture=bundle.getString("picture", "");
+            if (!TextUtils.isEmpty(vod_name)) {
+                tvName.setText(vod_name);
+                loadCinemaMetadata(vod_name, "");
+            }
             fromCollect = bundle.getBoolean("collect", false);
             Object fallbackCandidates = bundle.getSerializable(EXTRA_DETAIL_FALLBACK_CANDIDATES);
             if (fallbackCandidates instanceof ArrayList) {
@@ -1874,6 +1918,10 @@ public class DetailActivity extends BaseActivity {
                 searchExecutorService.shutdownNow();
                 searchExecutorService = null;
             }
+            if (cinemaMetaExecutor != null) {
+                cinemaMetaExecutor.shutdownNow();
+                cinemaMetaExecutor = null;
+            }
         } catch (Throwable th) {
             th.printStackTrace();
         }
@@ -2047,6 +2095,7 @@ public class DetailActivity extends BaseActivity {
         llPlayerFragmentContainerBlock.setVisibility(!fullWindows && showPreview ? View.VISIBLE : View.GONE);
         mGridView.setVisibility(fullWindows ? View.GONE : View.VISIBLE);
         mGridViewFlag.setVisibility(fullWindows ? View.GONE : View.VISIBLE);
+        updateCinemaBackdropVisibility();
         if (fullWindows) {
             tvSeriesGroup.setVisibility(View.GONE);
         } else {
@@ -2099,5 +2148,347 @@ public class DetailActivity extends BaseActivity {
     private void setTvPlayUrl(String url)
     {
         setTextShow(tvPlayUrl, "播放地址：", url);
+    }
+
+    private ExecutorService cinemaMetaExecutor;
+    private String cinemaMetaTitle = "";
+    private String cinemaMetaYear = "";
+    private boolean cinemaMetaLoading = false;
+    private JSONObject cachedTmdbMeta;
+    private JSONObject cachedDoubanMeta;
+    private boolean hasLoadedBackdrop = false;
+    private int cinemaRequestSeq = 0;
+
+    private void openRichDetailDialog() {
+        if (isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed())) {
+            return;
+        }
+        Movie.Video targetVideo = mVideo;
+        if (targetVideo == null && !TextUtils.isEmpty(vod_name)) {
+            targetVideo = new Movie.Video();
+            targetVideo.name = vod_name;
+            targetVideo.pic = vod_picture;
+        }
+        if (targetVideo == null) {
+            return;
+        }
+        RichDetailDialog dialog = new RichDetailDialog(
+                this,
+                targetVideo,
+                cachedTmdbMeta,
+                cachedDoubanMeta,
+                new RichDetailDialog.OnSearchKeywordListener() {
+                    @Override
+                    public void onSearchKeyword(String keyword) {
+                        jumpFastSearch(keyword);
+                    }
+                }
+        );
+        dialog.show();
+    }
+
+    private void jumpFastSearch(String keyword) {
+        if (TextUtils.isEmpty(keyword)) return;
+        Bundle bundle = new Bundle();
+        bundle.putString("title", keyword.trim());
+        jumpActivity(FastSearchActivity.class, bundle);
+    }
+
+    private void openPeopleSearchMenu(String tip, String rawNames) {
+        if (TextUtils.isEmpty(rawNames) || isDetailUnavailable()) return;
+        String[] parts = rawNames.split("[,/，、]+");
+        final List<String> names = new ArrayList<>();
+        for (String p : parts) {
+            String trimmed = p.trim();
+            if (!trimmed.isEmpty() && !names.contains(trimmed)) {
+                names.add(trimmed);
+            }
+        }
+        if (names.isEmpty()) return;
+        if (names.size() == 1) {
+            jumpFastSearch(names.get(0));
+            return;
+        }
+        SelectDialog<String> dialog = new SelectDialog<>(this);
+        dialog.setTip(tip);
+        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
+            @Override
+            public void click(String value, int pos) {
+                dialog.dismiss();
+                jumpFastSearch(value);
+            }
+
+            @Override
+            public String getDisplay(String val) {
+                return val;
+            }
+        }, new DiffUtil.ItemCallback<String>() {
+            @Override
+            public boolean areItemsTheSame(@NonNull String oldItem, @NonNull String newItem) {
+                return oldItem.equals(newItem);
+            }
+
+            @Override
+            public boolean areContentsTheSame(@NonNull String oldItem, @NonNull String newItem) {
+                return oldItem.equals(newItem);
+            }
+        }, names, 0);
+        dialog.show();
+    }
+
+    private void loadCinemaMetadata(final String title, final String year) {
+        if (!Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true) || TextUtils.isEmpty(title)) {
+            showOriginalDetailTitle();
+            return;
+        }
+        String safeYear = year == null ? "" : year.trim();
+        boolean sameTitle = TmdbHelper.isSameTitle(cinemaMetaTitle, title);
+        boolean shouldRefineWithYear = sameTitle
+                && TextUtils.isEmpty(cinemaMetaYear)
+                && !TextUtils.isEmpty(safeYear)
+                && (cachedTmdbMeta == null
+                || TextUtils.isEmpty(cachedTmdbMeta.optString("logo"))
+                || (!TextUtils.isEmpty(cachedTmdbMeta.optString("year")) && !safeYear.equals(cachedTmdbMeta.optString("year"))));
+        if (sameTitle && !shouldRefineWithYear) {
+            if (cachedTmdbMeta != null || cachedDoubanMeta != null) {
+                applyCinemaEnrichment();
+            }
+            return;
+        }
+        cinemaMetaTitle = title.trim();
+        cinemaMetaYear = safeYear;
+        cinemaMetaLoading = true;
+        final int reqSeq = ++cinemaRequestSeq;
+        if (!sameTitle) {
+            cachedTmdbMeta = null;
+            cachedDoubanMeta = null;
+            hasLoadedBackdrop = false;
+
+            if (ivDetailBackdrop != null) ivDetailBackdrop.setVisibility(View.GONE);
+            if (vDetailBackdropScrim != null) vDetailBackdropScrim.setVisibility(View.GONE);
+            showOriginalDetailTitle();
+            if (tvScore != null) tvScore.setVisibility(View.GONE);
+            if (tvTagline != null) tvTagline.setVisibility(View.GONE);
+        }
+
+        if (cinemaMetaExecutor == null || cinemaMetaExecutor.isShutdown()) {
+            cinemaMetaExecutor = Executors.newSingleThreadExecutor();
+        }
+        cinemaMetaExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                final JSONObject tmdb = TmdbHelper.get().getDetail(title, year);
+                if (reqSeq != cinemaRequestSeq) return;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (reqSeq != cinemaRequestSeq || isDetailUnavailable()) return;
+                        cachedTmdbMeta = tmdb;
+                        applyCinemaEnrichment();
+                    }
+                });
+
+                boolean needDouban = tmdb == null
+                        || TextUtils.isEmpty(tmdb.optString("backdrop"))
+                        || TextUtils.isEmpty(tmdb.optString("score"));
+                if (needDouban) {
+                    final JSONObject douban = DoubanDetailHelper.get().getDetail(title);
+                    if (reqSeq != cinemaRequestSeq) return;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (reqSeq != cinemaRequestSeq || isDetailUnavailable()) return;
+                            cachedDoubanMeta = douban;
+                            cinemaMetaLoading = false;
+                            applyCinemaEnrichment();
+                        }
+                    });
+                } else {
+                    cinemaMetaLoading = false;
+                }
+            }
+        });
+    }
+
+    private void applyCinemaEnrichment() {
+        if (isDetailUnavailable()) return;
+        applyCinemaBackdrop();
+        applyCinemaLogo();
+        applyCinemaTextFields();
+    }
+
+    private void applyCinemaBackdrop() {
+        if (ivDetailBackdrop == null || !Hawk.get(HawkConfig.TMDB_BACKDROP_ENABLE, true)) return;
+        boolean portrait = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+        String url = "";
+        if (portrait) {
+            if (cachedTmdbMeta != null) url = cachedTmdbMeta.optString("poster", "");
+            if (TextUtils.isEmpty(url) && cachedDoubanMeta != null) url = cachedDoubanMeta.optString("poster", "");
+        }
+        if (TextUtils.isEmpty(url) && cachedTmdbMeta != null) {
+            url = cachedTmdbMeta.optString("backdrop", "");
+        }
+        if (TextUtils.isEmpty(url) && cachedDoubanMeta != null) {
+            org.json.JSONArray photos = cachedDoubanMeta.optJSONArray("photos");
+            if (photos != null && photos.length() > 0) {
+                url = photos.optString(0, "");
+            }
+            if (TextUtils.isEmpty(url)) {
+                url = cachedDoubanMeta.optString("poster", "");
+            }
+        }
+        if (TextUtils.isEmpty(url)) return;
+
+        String decorated = DoubanDetailHelper.decorateImageUrl(url);
+        final int reqSeq = cinemaRequestSeq;
+        Glide.with(getApplicationContext())
+                .load(ImgUtil.getImageModel(decorated))
+                .apply(new RequestOptions()
+                        .format(DecodeFormat.PREFER_RGB_565)
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                        .centerCrop())
+                .into(new CustomTarget<Drawable>(1280, 720) {
+                    @Override
+                    public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
+                        if (reqSeq != cinemaRequestSeq || isDetailUnavailable() || ivDetailBackdrop == null) return;
+                        boolean wasGone = !hasLoadedBackdrop;
+                        hasLoadedBackdrop = true;
+                        ivDetailBackdrop.setImageDrawable(resource);
+                        updateCinemaBackdropVisibility();
+                        if (wasGone && !fullWindows) {
+                            ivDetailBackdrop.setAlpha(0f);
+                            ivDetailBackdrop.animate().alpha(1f).setDuration(260).start();
+                        }
+                    }
+
+                    @Override
+                    public void onLoadCleared(@Nullable Drawable placeholder) {
+                    }
+                });
+    }
+
+    private void showOriginalDetailTitle() {
+        if (ivDetailLogo != null) ivDetailLogo.setVisibility(View.GONE);
+        if (tvName != null) tvName.setVisibility(View.VISIBLE);
+    }
+
+    private void applyCinemaLogo() {
+        if (ivDetailLogo == null || !Hawk.get(HawkConfig.TMDB_LOGO_ENABLE, true)) {
+            showOriginalDetailTitle();
+            return;
+        }
+        String logoUrl = cachedTmdbMeta != null ? cachedTmdbMeta.optString("logo", "") : "";
+        if (TextUtils.isEmpty(logoUrl)) {
+            showOriginalDetailTitle();
+            return;
+        }
+
+        final int reqSeq = cinemaRequestSeq;
+        int maxW = AutoSizeUtils.mm2px(this, 400);
+        int maxH = AutoSizeUtils.mm2px(this, 90);
+        Glide.with(getApplicationContext())
+                .load(ImgUtil.getImageModel(logoUrl))
+                .apply(new RequestOptions()
+                        .format(DecodeFormat.PREFER_ARGB_8888)
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                        .fitCenter())
+                .into(new CustomTarget<Drawable>(Math.max(400, maxW), Math.max(90, maxH)) {
+                    @Override
+                    public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
+                        if (reqSeq != cinemaRequestSeq || isDetailUnavailable() || ivDetailLogo == null) return;
+                        ivDetailLogo.setImageDrawable(resource);
+                        ivDetailLogo.setVisibility(View.VISIBLE);
+                        if (tvName != null) tvName.setVisibility(View.GONE);
+                    }
+
+                    @Override
+                    public void onLoadFailed(@Nullable Drawable errorDrawable) {
+                        if (reqSeq != cinemaRequestSeq || isDetailUnavailable()) return;
+                        showOriginalDetailTitle();
+                    }
+
+                    @Override
+                    public void onLoadCleared(@Nullable Drawable placeholder) {
+                    }
+                });
+    }
+
+    private void applyCinemaTextFields() {
+        String score = "";
+        if (cachedDoubanMeta != null) score = cachedDoubanMeta.optString("score", "");
+        if (TextUtils.isEmpty(score) && cachedTmdbMeta != null) score = cachedTmdbMeta.optString("score", "");
+        if (tvScore != null) {
+            if (!TextUtils.isEmpty(score)) {
+                tvScore.setText("★ " + score);
+                tvScore.setVisibility(View.VISIBLE);
+            } else {
+                tvScore.setVisibility(View.GONE);
+            }
+        }
+
+        String tagline = cachedTmdbMeta != null ? cachedTmdbMeta.optString("tagline", "") : "";
+        if (tvTagline != null) {
+            if (!TextUtils.isEmpty(tagline)) {
+                tvTagline.setText("“" + tagline + "”");
+                tvTagline.setVisibility(View.VISIBLE);
+            } else {
+                tvTagline.setVisibility(View.GONE);
+            }
+        }
+
+        if (mVideo != null) {
+            if (mVideo.year == 0) {
+                String y = pickMetaField("year");
+                if (!TextUtils.isEmpty(y)) setTextShow(tvYear, "年份：", y);
+            }
+            if (TextUtils.isEmpty(mVideo.area)) {
+                String a = pickMetaField("area");
+                if (!TextUtils.isEmpty(a)) setTextShow(tvArea, "地区：", a);
+            }
+            if (TextUtils.isEmpty(mVideo.type)) {
+                String g = pickMetaField("genres");
+                if (!TextUtils.isEmpty(g)) setTextShow(tvType, "类型：", g);
+            }
+            if (TextUtils.isEmpty(removeHtmlTag(mVideo.actor))) {
+                String act = cachedTmdbMeta != null ? cachedTmdbMeta.optString("actor", "") : "";
+                if (!TextUtils.isEmpty(act)) setTextShow(tvActor, "演员：", act);
+            }
+            if (TextUtils.isEmpty(removeHtmlTag(mVideo.director))) {
+                String dir = cachedTmdbMeta != null ? cachedTmdbMeta.optString("director", "") : "";
+                if (!TextUtils.isEmpty(dir)) setTextShow(tvDirector, "导演：", dir);
+            }
+            if (TextUtils.isEmpty(removeHtmlTag(mVideo.des))) {
+                String intro = pickMetaField("intro");
+                if (!TextUtils.isEmpty(intro)) setTextShow(tvDes, "内容简介：", intro);
+            }
+            if (!showPreview && TextUtils.isEmpty(mVideo.pic) && ivThumb != null) {
+                String poster = pickMetaField("poster");
+                if (!TextUtils.isEmpty(poster)) {
+                    ImgUtil.load(DoubanDetailHelper.decorateImageUrl(poster), ivThumb,
+                            AutoSizeUtils.mm2px(mContext, 10),
+                            AutoSizeUtils.mm2px(mContext, 300),
+                            AutoSizeUtils.mm2px(mContext, 400),
+                            mVideo.name);
+                }
+            }
+        }
+    }
+
+    private String pickMetaField(String key) {
+        String val = cachedDoubanMeta != null ? cachedDoubanMeta.optString(key, "") : "";
+        if (TextUtils.isEmpty(val) && cachedTmdbMeta != null) {
+            val = cachedTmdbMeta.optString(key, "");
+        }
+        return val;
+    }
+
+    private void updateCinemaBackdropVisibility() {
+        boolean visible = hasLoadedBackdrop && !fullWindows && Hawk.get(HawkConfig.TMDB_BACKDROP_ENABLE, true);
+        if (ivDetailBackdrop != null) ivDetailBackdrop.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (vDetailBackdropScrim != null) vDetailBackdropScrim.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    private boolean isDetailUnavailable() {
+        return isFinishing() || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && isDestroyed());
     }
 }

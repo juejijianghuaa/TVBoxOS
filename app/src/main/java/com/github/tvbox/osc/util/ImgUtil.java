@@ -26,10 +26,12 @@ import com.bumptech.glide.load.resource.bitmap.RoundedCorners;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.RequestOptions;
 import com.bumptech.glide.request.target.Target;
+import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
 import com.github.tvbox.osc.base.App;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
+import com.orhanobut.hawk.Hawk;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -39,11 +41,14 @@ import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import me.jessyan.autosize.utils.AutoSizeUtils;
 
 public class ImgUtil {
     private static final Map<String, Drawable> drawableCache = new HashMap<>();
+    private static final ExecutorService tmdbPosterExecutor = Executors.newFixedThreadPool(2);
     public static int defaultWidth = 244;
     public static int defaultHeight = 320;
 
@@ -136,12 +141,25 @@ public class ImgUtil {
     }
 
     public static void load(String url, ImageView view, int roundingRadius, int newWidth, int newHeight, String label) {
+        loadPoster(url, view, roundingRadius, newWidth, newHeight, label, false);
+    }
+
+    /**
+     * 加载影视竖版海报；当 {@code allowTmdbFallback} 为 true 且原图无效或加载失败时，
+     * 自动异步尝试从 TMDB 补全 2:3 竖版海报。
+     */
+    public static void loadPoster(String url, ImageView view, int roundingRadius, int newWidth, int newHeight, String label, boolean allowTmdbFallback) {
         view.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (roundingRadius <= 0) roundingRadius = 1;
+        String safeTag = label == null ? "" : label.trim();
+        view.setTag(R.id.ivThumb, safeTag);
         Drawable fallback = createTextDrawable(TextUtils.isEmpty(label) ? "TVBox" : label, newWidth, newHeight, roundingRadius);
         Drawable placeholder = createImagePlaceholderDrawable(newWidth, newHeight, roundingRadius);
         if (isInvalidImageUrl(url)) {
             view.setImageDrawable(fallback);
+            if (allowTmdbFallback) {
+                fetchTmdbPosterFallback(view, roundingRadius, newWidth, newHeight, label, safeTag, fallback);
+            }
             return;
         }
         RequestOptions options = new RequestOptions()
@@ -157,9 +175,62 @@ public class ImgUtil {
                 .load(getUrl(url))
                 .placeholder(placeholder)
                 .error(fallback)
-                .listener(getListener(view, ImageView.ScaleType.CENTER_CROP, fallback))
+                .listener(getPosterListener(view, ImageView.ScaleType.CENTER_CROP, fallback, allowTmdbFallback, roundingRadius, newWidth, newHeight, label, safeTag))
                 .apply(options)
                 .into(view);
+    }
+
+    private static void fetchTmdbPosterFallback(final ImageView view, final int roundingRadius,
+                                                final int newWidth, final int newHeight,
+                                                final String label, final String expectedTag,
+                                                final Drawable fallback) {
+        if (TextUtils.isEmpty(expectedTag)
+                || !Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true)
+                || !Hawk.get(HawkConfig.TMDB_POSTER_FALLBACK, true)) {
+            return;
+        }
+        tmdbPosterExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject meta = TmdbHelper.get().getDetail(expectedTag, "");
+                if (meta == null) return;
+                final String posterUrl = meta.optString("poster", "");
+                if (TextUtils.isEmpty(posterUrl)) return;
+                view.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Object currentTag = view.getTag(R.id.ivThumb);
+                        if (!(currentTag instanceof String) || !expectedTag.equals(currentTag)) {
+                            return;
+                        }
+                        loadPoster(posterUrl, view, roundingRadius, newWidth, newHeight, label, false);
+                    }
+                });
+            }
+        });
+    }
+
+    private static RequestListener<Bitmap> getPosterListener(final ImageView view, final ImageView.ScaleType scaleType,
+                                                            final Drawable fallback, final boolean allowTmdbFallback,
+                                                            final int roundingRadius, final int newWidth,
+                                                            final int newHeight, final String label, final String expectedTag) {
+        return new RequestListener<Bitmap>() {
+            @Override
+            public boolean onLoadFailed(@Nullable GlideException e, Object model, Target<Bitmap> target, boolean isFirstResource) {
+                view.setScaleType(scaleType);
+                view.setImageDrawable(fallback);
+                if (allowTmdbFallback) {
+                    fetchTmdbPosterFallback(view, roundingRadius, newWidth, newHeight, label, expectedTag, fallback);
+                }
+                return true;
+            }
+
+            @Override
+            public boolean onResourceReady(Bitmap resource, Object model, Target<Bitmap> target, DataSource dataSource, boolean isFirstResource) {
+                view.setScaleType(scaleType);
+                return false;
+            }
+        };
     }
 
     public static void loadUrl(String url, ImageView view) {
@@ -293,7 +364,13 @@ public class ImgUtil {
     private static boolean isInvalidImageUrl(String url) {
         if (TextUtils.isEmpty(url)) return true;
         url = url.trim();
-        if (TextUtils.isEmpty(url)) return true;
+        if (TextUtils.isEmpty(url) || "null".equalsIgnoreCase(url)) return true;
+        String lower = url.toLowerCase();
+        if (lower.endsWith("/nopic.jpg") || lower.endsWith("/nopic.png")
+                || lower.endsWith("/no_pic.jpg") || lower.endsWith("/no_pic.png")
+                || lower.endsWith("/default.jpg") || lower.endsWith("/default.png")) {
+            return true;
+        }
         return hasEmptyProxyParam(url, "img");
     }
 

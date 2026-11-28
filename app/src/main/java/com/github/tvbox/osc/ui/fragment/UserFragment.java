@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.animation.BounceInterpolator;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -20,6 +21,7 @@ import com.github.tvbox.osc.base.BaseLazyFragment;
 import com.github.tvbox.osc.bean.Movie;
 import com.github.tvbox.osc.bean.VodInfo;
 import com.github.tvbox.osc.cache.RoomDataManger;
+import com.github.tvbox.osc.event.RefreshEvent;
 import com.github.tvbox.osc.event.ServerEvent;
 import com.github.tvbox.osc.ui.activity.CollectActivity;
 import com.github.tvbox.osc.ui.activity.DetailActivity;
@@ -71,9 +73,10 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
     private LinearLayout tvHistory;
     private LinearLayout tvCollect;
     private LinearLayout tvPush;
-    public static HomeHotVodAdapter homeHotVodAdapter;
+    private TextView tvDeleteModeTip;
+    private HomeHotVodAdapter homeHotVodAdapter;
     private List<Movie.Video> homeSourceRec;
-    public static TvRecyclerView tvHotList;
+    private TvRecyclerView tvHotList;
     private SourceViewModel sourceViewModel;
 
     public static UserFragment newInstance() {
@@ -168,6 +171,8 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
         tvCollect = findViewById(R.id.tvFavorite);
         tvHistory = findViewById(R.id.tvHistory);
         tvPush = findViewById(R.id.tvPush);
+        tvDeleteModeTip = findViewById(R.id.tvDeleteModeTip);
+        updateDeleteModeTip();
         tvLive.setOnClickListener(this);
         tvSearch.setOnClickListener(this);
         tvSetting.setOnClickListener(this);
@@ -241,6 +246,7 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
                     jumpActivity(DetailActivity.class, bundle);
                 } else if ((vod.id != null && !vod.id.isEmpty()) && (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 2)) {
                     HawkConfig.hotVodDelete = !HawkConfig.hotVodDelete;
+                    updateDeleteModeTip();
                     homeHotVodAdapter.notifyDataSetChanged();
                 } else {
                     Bundle bundle = new Bundle();
@@ -377,6 +383,7 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
     	
     	// takagen99: Remove Delete Mode
         HawkConfig.hotVodDelete = false;
+        updateDeleteModeTip();
     
         FastClickCheckUtil.check(v);
         if (v.getId() == R.id.tvLive) {
@@ -393,6 +400,37 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
             jumpActivity(PushActivity.class);
         } else if (v.getId() == R.id.tvFavorite) {
             jumpActivity(CollectActivity.class);
+        }
+    }
+
+    private void updateDeleteModeTip() {
+        if (tvDeleteModeTip != null) {
+            tvDeleteModeTip.setVisibility(HawkConfig.hotVodDelete ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    public boolean canScrollHotListUp() {
+        return tvHotList != null && tvHotList.canScrollVertically(-1);
+    }
+
+    public void scrollHotListToTop() {
+        if (tvHotList != null) {
+            tvHotList.scrollToPosition(0);
+        }
+    }
+
+    @Subscribe(threadMode = ThreadMode.MAIN)
+    public void onRefreshEvent(RefreshEvent event) {
+        if (event == null || homeHotVodAdapter == null) return;
+        if (event.type == RefreshEvent.TYPE_HOME_HOT_DELETE_EXIT) {
+            updateDeleteModeTip();
+            homeHotVodAdapter.notifyDataSetChanged();
+        } else if (event.type == RefreshEvent.TYPE_HOME_REC_CLEAR) {
+            homeHotVodAdapter.setNewData(new ArrayList<Movie.Video>());
+        } else if (event.type == RefreshEvent.TYPE_HOME_REC_UPDATE && event.obj instanceof List) {
+            homeHotVodAdapter.setNewData((List<Movie.Video>) event.obj);
+        } else if (event.type == RefreshEvent.TYPE_HOME_HOT_SCROLL_TOP) {
+            scrollHotListToTop();
         }
     }
 

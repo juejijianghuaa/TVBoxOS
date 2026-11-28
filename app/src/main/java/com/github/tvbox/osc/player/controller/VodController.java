@@ -15,11 +15,15 @@ import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Message;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -27,8 +31,15 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DiffUtil;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
 import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
@@ -46,11 +57,13 @@ import com.github.tvbox.osc.ui.dialog.SelectDialog;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.DanmuHelper;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.ImgUtil;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.M3u8;
 import com.github.tvbox.osc.util.PlayerHelper;
 import com.github.tvbox.osc.util.ScreenUtils;
 import com.github.tvbox.osc.util.SubtitleHelper;
+import com.github.tvbox.osc.util.TmdbHelper;
 import com.github.tvbox.osc.util.VideoParseRuler;
 import com.github.tvbox.osc.util.thunder.Jianpian;
 import com.github.tvbox.osc.util.thunder.Thunder;
@@ -80,6 +93,8 @@ import java.util.List;
 import java.util.Date;
 import java.util.Map;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import xyz.doikki.videoplayer.player.VideoView;
 
@@ -118,6 +133,7 @@ public class VodController extends BaseController {
                         mBottomRoot.setVisibility(VISIBLE);
                         mTopRoot1.setVisibility(VISIBLE);
                         mTopRoot2.setVisibility(VISIBLE);
+                        updatePlayerLogoWatermarkVisibility();
                         mPlayLoadNetSpeedRightTop.setVisibility(VISIBLE);
                         if(Hawk.get(HawkConfig.SCREEN_DISPLAY,GONE)==GONE){
                             mPlayPauseTime.setVisibility(VISIBLE);
@@ -131,6 +147,12 @@ public class VodController extends BaseController {
                     }
                     case 1003: { // 隐藏底部菜单
                         mBottomRoot.setVisibility(GONE);
+                        if (mMoreBtnScroll != null) {
+                            mMoreBtnScroll.setVisibility(GONE);
+                        }
+                        if (mMoreBtn != null) {
+                            mMoreBtn.setText("更多");
+                        }
                         mTopRoot1.setVisibility(GONE);
                         mPlayLoadNetSpeedRightTop.setVisibility(GONE);
                         if (videoPlayState == VideoView.STATE_PAUSED) {
@@ -140,6 +162,7 @@ public class VodController extends BaseController {
                             hidePauseRoot();
                             mPlayTitle.setVisibility(GONE);
                         }
+                        updatePlayerLogoWatermarkVisibility();
                         if(Hawk.get(HawkConfig.SCREEN_DISPLAY,GONE)==GONE){
                             mPlayPauseTime.setVisibility(GONE);
                         }else {
@@ -219,14 +242,21 @@ public class VodController extends BaseController {
     ImageView mLockView;
     LinearLayout mBottomRoot;
     LinearLayout mPlayBtnGroup;
+    HorizontalScrollView mMoreBtnScroll;
+    LinearLayout mMoreBtnGroup;
     LinearLayout mTopRoot1;
     LinearLayout mTopRoot2;
     LinearLayout mParseRoot;
     TvRecyclerView mGridParseView;
+    ImageView ivPlayerLogoTop;
+    ImageView ivPlayerLogoPause;
+    ImageView ivPlayerLogoWatermark;
     TextView mPlayTitle;
     TextView mPlayTitle1;
     TextView mPlayLabel;
     TextView mPlayLoadNetSpeedRightTop;
+    TextView mEpisodeBtn;
+    TextView mMoreBtn;
     TextView mNextBtn;
     TextView mPreBtn;
     TextView mPlayerScaleBtn;
@@ -314,6 +344,7 @@ public class VodController extends BaseController {
         if (mLockView != null) {
             mLockView.setVisibility(INVISIBLE);
         }
+        updatePlayerLogoWatermarkVisibility();
     }
 
     @Override
@@ -323,6 +354,9 @@ public class VodController extends BaseController {
         mTotalTime = findViewById(R.id.total_time);
         mPlayTitle = findViewById(R.id.tv_info_name);
         mPlayTitle1 = findViewById(R.id.tv_info_name1);
+        ivPlayerLogoTop = findViewById(R.id.iv_player_logo_top);
+        ivPlayerLogoPause = findViewById(R.id.iv_player_logo_pause);
+        ivPlayerLogoWatermark = findViewById(R.id.iv_player_logo_watermark);
         mPlayLabel = findViewById(R.id.play_label);
         mPlayLoadNetSpeedRightTop = findViewById(R.id.tv_play_load_net_speed_right_top);
         mSeekBar = findViewById(R.id.seekBar);
@@ -336,10 +370,14 @@ public class VodController extends BaseController {
         mTopRoot1 = findViewById(R.id.tv_top_l_container);
         mTopRoot2 = findViewById(R.id.tv_top_r_container);
         mPlayBtnGroup = findViewById(R.id.play_btn_group);
+        mMoreBtnScroll = findViewById(R.id.more_btn_scroll);
+        mMoreBtnGroup = findViewById(R.id.more_btn_group);
         tv_screen_display = findViewById(R.id.tv_screen_display);
         net_play_speed = findViewById(R.id.net_play_speed);
         mParseRoot = findViewById(R.id.parse_root);
         mGridParseView = findViewById(R.id.mGridParseView);
+        mEpisodeBtn = findViewById(R.id.play_episode);
+        mMoreBtn = findViewById(R.id.play_more);
         mPlayerRetry = findViewById(R.id.play_retry);
         mPlayrefresh = findViewById(R.id.play_refresh);
         mNextBtn = findViewById(R.id.play_next);
@@ -561,6 +599,22 @@ public class VodController extends BaseController {
                 moveSeekBarByKey(scroll > 0 ? 1 : -1);
                 finishSeekBarTracking();
                 return true;
+            }
+        });
+        mEpisodeBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                listener.showEpisodeDialog();
+                hideBottom();
+            }
+        });
+        mMoreBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                myHandle.removeCallbacks(myRunnable);
+                myHandle.postDelayed(myRunnable, myHandleSeconds);
+                toggleMorePanel();
             }
         });
         mPlayerRetry.setOnClickListener(new OnClickListener() {
@@ -956,6 +1010,7 @@ public class VodController extends BaseController {
                 if(disPlay==VISIBLE)mPlayPauseTime.setVisibility(disPlay);
                 Hawk.put(HawkConfig.SCREEN_DISPLAY, disPlay);
                 mScreenDisplay.setTextColor(disPlay==VISIBLE?getResources().getColor(R.color.color_02F8E1): Color.WHITE);
+                updatePlayerLogoWatermarkVisibility();
                 hideBottom();
             }
         });
@@ -970,8 +1025,6 @@ public class VodController extends BaseController {
         } else {
             mCastBtn.setVisibility(VISIBLE);
         }
-        mScreenDisplay.setNextFocusRightId(R.id.play_next);
-        mNextBtn.setNextFocusLeftId(R.id.screen_display);
     }
 
     private void showScaleDialog() {
@@ -1212,9 +1265,129 @@ public class VodController extends BaseController {
         return codecName;
     }
 
+    private ExecutorService logoExecutor;
+    private String currentLogoTitle = "";
+    private int logoRequestSeq = 0;
+    private boolean hasPlayerLogo = false;
+
     public void setTitle(String playTitleInfo) {
+        setTitle(playTitleInfo, playTitleInfo);
+    }
+
+    public void setTitle(String vodName, String playTitleInfo) {
         mPlayTitle.setText(playTitleInfo);
         mPlayTitle1.setText(playTitleInfo);
+        String lookupTitle = !TextUtils.isEmpty(vodName) ? vodName : playTitleInfo;
+        loadPlayerLogoAsync(lookupTitle);
+    }
+
+    private void loadPlayerLogoAsync(final String lookupTitle) {
+        if (ivPlayerLogoTop == null && ivPlayerLogoPause == null && ivPlayerLogoWatermark == null) return;
+        if (!Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true)
+                || !Hawk.get(HawkConfig.TMDB_LOGO_ENABLE, true)
+                || TextUtils.isEmpty(lookupTitle)) {
+            currentLogoTitle = "";
+            hasPlayerLogo = false;
+            if (ivPlayerLogoTop != null) ivPlayerLogoTop.setVisibility(GONE);
+            if (ivPlayerLogoPause != null) ivPlayerLogoPause.setVisibility(GONE);
+            if (ivPlayerLogoWatermark != null) ivPlayerLogoWatermark.setVisibility(GONE);
+            return;
+        }
+        if (TmdbHelper.isSameTitle(currentLogoTitle, lookupTitle)) {
+            updatePlayerLogoWatermarkVisibility();
+            return;
+        }
+        currentLogoTitle = lookupTitle.trim();
+        hasPlayerLogo = false;
+        final int seq = ++logoRequestSeq;
+        if (ivPlayerLogoTop != null) ivPlayerLogoTop.setVisibility(GONE);
+        if (ivPlayerLogoPause != null) ivPlayerLogoPause.setVisibility(GONE);
+        if (ivPlayerLogoWatermark != null) ivPlayerLogoWatermark.setVisibility(GONE);
+
+        if (logoExecutor == null || logoExecutor.isShutdown()) {
+            logoExecutor = Executors.newSingleThreadExecutor();
+        }
+        logoExecutor.execute(new Runnable() {
+            @Override
+            public void run() {
+                JSONObject tmdb = TmdbHelper.get().getDetail(lookupTitle, "");
+                final String logoUrl = tmdb != null ? tmdb.optString("logo", "") : "";
+                if (seq != logoRequestSeq || TextUtils.isEmpty(logoUrl)) return;
+                post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (seq != logoRequestSeq) return;
+                        loadLogoWithCustomTarget(logoUrl, seq);
+                    }
+                });
+            }
+        });
+    }
+
+    private void loadLogoWithCustomTarget(String logoUrl, final int seq) {
+        if (getContext() == null) return;
+        int maxW = (int) (320 * getResources().getDisplayMetrics().density);
+        int maxH = (int) (120 * getResources().getDisplayMetrics().density);
+        Glide.with(getContext().getApplicationContext())
+                .load(ImgUtil.getImageModel(logoUrl))
+                .apply(new RequestOptions()
+                        .format(DecodeFormat.PREFER_ARGB_8888)
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC))
+                .into(new CustomTarget<Drawable>(Math.max(320, maxW), Math.max(120, maxH)) {
+                    @Override
+                    public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
+                        if (seq != logoRequestSeq) return;
+                        hasPlayerLogo = true;
+                        if (ivPlayerLogoTop != null) {
+                            ivPlayerLogoTop.setImageDrawable(resource);
+                            ivPlayerLogoTop.setVisibility(VISIBLE);
+                        }
+                        if (ivPlayerLogoPause != null) {
+                            ivPlayerLogoPause.setImageDrawable(resource);
+                            ivPlayerLogoPause.setVisibility(VISIBLE);
+                        }
+                        if (ivPlayerLogoWatermark != null) {
+                            ivPlayerLogoWatermark.setImageDrawable(resource);
+                            updatePlayerLogoWatermarkVisibility();
+                        }
+                    }
+
+                    @Override
+                    public void onLoadCleared(@Nullable Drawable placeholder) {
+                    }
+
+                    @Override
+                    public void onLoadFailed(@Nullable Drawable errorDrawable) {
+                        if (seq != logoRequestSeq) return;
+                        hasPlayerLogo = false;
+                        if (ivPlayerLogoTop != null) ivPlayerLogoTop.setVisibility(GONE);
+                        if (ivPlayerLogoPause != null) ivPlayerLogoPause.setVisibility(GONE);
+                        if (ivPlayerLogoWatermark != null) ivPlayerLogoWatermark.setVisibility(GONE);
+                    }
+                });
+    }
+
+    private void updatePlayerLogoWatermarkVisibility() {
+        if (ivPlayerLogoWatermark == null) return;
+        boolean show = hasPlayerLogo
+                && !previewMode
+                && !isBottomVisible()
+                && videoPlayState != VideoView.STATE_PAUSED
+                && Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true)
+                && Hawk.get(HawkConfig.TMDB_LOGO_ENABLE, true);
+        if (show) {
+            boolean screenDisplayOn = Hawk.get(HawkConfig.SCREEN_DISPLAY, GONE) == VISIBLE;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) ivPlayerLogoWatermark.getLayoutParams();
+            int targetGravity = Gravity.TOP | (screenDisplayOn ? Gravity.LEFT : Gravity.RIGHT);
+            if (lp.gravity != targetGravity) {
+                lp.gravity = targetGravity;
+                ivPlayerLogoWatermark.setLayoutParams(lp);
+                ivPlayerLogoWatermark.setScaleType(screenDisplayOn ? ImageView.ScaleType.FIT_START : ImageView.ScaleType.FIT_END);
+            }
+            ivPlayerLogoWatermark.setVisibility(VISIBLE);
+        } else {
+            ivPlayerLogoWatermark.setVisibility(GONE);
+        }
     }
 
     public void setUrlTitle(String playTitleInfo) {
@@ -1506,6 +1679,7 @@ public class VodController extends BaseController {
             case VideoView.STATE_PLAYING:
                 initLandscapePortraitBtnInfo();
                 startProgress();
+                updatePlayerLogoWatermarkVisibility();
                 break;
             case VideoView.STATE_PAUSED:
                 mTopRoot1.setVisibility(GONE);
@@ -1516,6 +1690,7 @@ public class VodController extends BaseController {
                 }
                 showPauseRoot();
                 mPlayTitle.setVisibility(VISIBLE);
+                updatePlayerLogoWatermarkVisibility();
                 break;
             case VideoView.STATE_ERROR:
                 listener.errReplay();
@@ -1540,15 +1715,47 @@ public class VodController extends BaseController {
         return mBottomRoot.getVisibility() == VISIBLE;
     }
 
+    private void toggleMorePanel() {
+        if (mMoreBtnScroll == null) return;
+        boolean expand = mMoreBtnScroll.getVisibility() != VISIBLE;
+        mMoreBtnScroll.setVisibility(expand ? VISIBLE : GONE);
+        if (mMoreBtn != null) {
+            mMoreBtn.setText(expand ? "收起" : "更多");
+        }
+        if (expand && mMoreBtnGroup != null) {
+            for (int i = 0; i < mMoreBtnGroup.getChildCount(); i++) {
+                View child = mMoreBtnGroup.getChildAt(i);
+                if (child.getVisibility() == VISIBLE && child.isFocusable()) {
+                    child.requestFocus();
+                    break;
+                }
+            }
+        } else if (mMoreBtn != null) {
+            mMoreBtn.requestFocus();
+        }
+    }
+
     void showBottom() {
         mHandler.removeMessages(1003);
         mHandler.sendEmptyMessage(1002);
-        mNextBtn.requestFocus();
+        if (mMoreBtnScroll != null) {
+            mMoreBtnScroll.setVisibility(GONE);
+        }
+        if (mMoreBtn != null) {
+            mMoreBtn.setText("更多");
+        }
+        mEpisodeBtn.requestFocus();
     }
 
     void showUpBottom() {
         mHandler.removeMessages(1003);
         mHandler.sendEmptyMessage(1002);
+        if (mMoreBtnScroll != null) {
+            mMoreBtnScroll.setVisibility(VISIBLE);
+        }
+        if (mMoreBtn != null) {
+            mMoreBtn.setText("收起");
+        }
         mPlayerTimeStartBtn.requestFocus();
     }
 
@@ -1753,9 +1960,15 @@ public class VodController extends BaseController {
                         return true;
                     }
                 }
-                View focusedView = mPlayBtnGroup.findFocus();
-                if (focusedView instanceof TextView) {
+                boolean moreVisible = mMoreBtnScroll != null && mMoreBtnScroll.getVisibility() == VISIBLE;
+                if (moreVisible && mMoreBtnGroup != null && mMoreBtnGroup.findFocus() != null) {
                     return true;
+                }
+                if (!moreVisible) {
+                    View focusedView = mPlayBtnGroup.findFocus();
+                    if (focusedView instanceof TextView) {
+                        return true;
+                    }
                 }
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN ) {
@@ -1846,6 +2059,10 @@ public class VodController extends BaseController {
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
         mHandler.removeCallbacks(myRunnable2);
+        if (logoExecutor != null) {
+            logoExecutor.shutdownNow();
+            logoExecutor = null;
+        }
     }
 
 

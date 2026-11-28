@@ -36,8 +36,10 @@ import com.github.tvbox.osc.ui.dialog.BackupDialog;
 import com.github.tvbox.osc.ui.dialog.DanmuApiDialog;
 import com.github.tvbox.osc.ui.dialog.SearchRemoteTvDialog;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
+import com.github.tvbox.osc.ui.dialog.SettingTextDialog;
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
 import com.github.tvbox.osc.util.DanmuHelper;
+import com.github.tvbox.osc.util.DoubanDetailHelper;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -45,6 +47,7 @@ import com.github.tvbox.osc.util.HistoryHelper;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.OkGoHelper;
 import com.github.tvbox.osc.util.PlayerHelper;
+import com.github.tvbox.osc.util.TmdbHelper;
 import com.github.tvbox.osc.viewmodel.SourceViewModel;
 import com.lzy.okgo.OkGo;
 import com.lzy.okgo.callback.FileCallback;
@@ -73,7 +76,14 @@ import tv.danmaku.ijk.media.player.IjkMediaPlayer;
  * @description:
  */
 public class ModelSettingFragment extends BaseLazyFragment {
+    public static final int TAB_ALL = -1;
+    public static final int TAB_SOURCE = 0;
+    public static final int TAB_PLAYER = 1;
+    public static final int TAB_TMDB = 2;
+    public static final int TAB_OTHER = 3;
+    private static final String ARG_TAB_INDEX = "arg_tab_index";
     private static final int REQUEST_LOCAL_CONFIG = 1001;
+    private int tabIndex = TAB_ALL;
     private TextView tvDebugOpen;
     private TextView tvMediaCodec;
     private TextView tvParseWebView;
@@ -102,9 +112,24 @@ public class ModelSettingFragment extends BaseLazyFragment {
     private boolean selectLocalLive;
     private TextView tvDanmuOpenText;
     private TextView tvDanmuApiText;
+    private TextView tvTmdbEnable;
+    private TextView tvTmdbBackdrop;
+    private TextView tvTmdbLogo;
+    private TextView tvTmdbPosterFallback;
+    private TextView tvTmdbApiHost;
+    private TextView tvTmdbImgHost;
+    private TextView tvTmdbApiKey;
 
     public static ModelSettingFragment newInstance() {
-        return new ModelSettingFragment().setArguments();
+        return newInstance(TAB_ALL);
+    }
+
+    public static ModelSettingFragment newInstance(int tabIndex) {
+        ModelSettingFragment fragment = new ModelSettingFragment();
+        Bundle args = new Bundle();
+        args.putInt(ARG_TAB_INDEX, tabIndex);
+        fragment.setArguments(args);
+        return fragment;
     }
 
     public ModelSettingFragment setArguments() {
@@ -118,6 +143,11 @@ public class ModelSettingFragment extends BaseLazyFragment {
 
     @Override
     protected void init() {
+        if (getArguments() != null) {
+            tabIndex = getArguments().getInt(ARG_TAB_INDEX, TAB_ALL);
+        }
+        applyTabGroupVisibility();
+        initTmdbSettings();
         tvFastSearchText = findViewById(R.id.showFastSearchText);
         tvFastSearchText.setText(Hawk.get(HawkConfig.FAST_SEARCH_MODE, true) ? "开启" : "关闭");
         tvm3u8AdText = findViewById(R.id.m3u8AdText);
@@ -678,12 +708,14 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 dialog.show();
             }
         });
-        SettingActivity.callback = new SettingActivity.DevModeCallback() {
-            @Override
-            public void onChange() {
-                findViewById(R.id.llDebug).setVisibility(View.VISIBLE);
-            }
-        };
+        if (tabIndex == TAB_ALL || tabIndex == TAB_OTHER) {
+            SettingActivity.callback = new SettingActivity.DevModeCallback() {
+                @Override
+                public void onChange() {
+                    findViewById(R.id.llDebug).setVisibility(View.VISIBLE);
+                }
+            };
+        }
 
         findViewById(R.id.showPreview).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1085,10 +1117,113 @@ public class ModelSettingFragment extends BaseLazyFragment {
     public static List<String> remoteTvHostList;
     public static boolean foundRemoteTv;
 
+    private void applyTabGroupVisibility() {
+        View groupSource = findViewById(R.id.groupSource);
+        View groupPlayer = findViewById(R.id.groupPlayer);
+        View groupTmdb = findViewById(R.id.groupTmdb);
+        View groupOther = findViewById(R.id.groupOther);
+        if (groupSource != null) {
+            groupSource.setVisibility(tabIndex == TAB_ALL || tabIndex == TAB_SOURCE ? View.VISIBLE : View.GONE);
+        }
+        if (groupPlayer != null) {
+            groupPlayer.setVisibility(tabIndex == TAB_ALL || tabIndex == TAB_PLAYER ? View.VISIBLE : View.GONE);
+        }
+        if (groupTmdb != null) {
+            groupTmdb.setVisibility(tabIndex == TAB_ALL || tabIndex == TAB_TMDB ? View.VISIBLE : View.GONE);
+        }
+        if (groupOther != null) {
+            groupOther.setVisibility(tabIndex == TAB_ALL || tabIndex == TAB_OTHER ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void initTmdbSettings() {
+        tvTmdbEnable = findViewById(R.id.tvTmdbEnable);
+        tvTmdbBackdrop = findViewById(R.id.tvTmdbBackdrop);
+        tvTmdbLogo = findViewById(R.id.tvTmdbLogo);
+        tvTmdbPosterFallback = findViewById(R.id.tvTmdbPosterFallback);
+        tvTmdbApiHost = findViewById(R.id.tvTmdbApiHost);
+        tvTmdbImgHost = findViewById(R.id.tvTmdbImgHost);
+        tvTmdbApiKey = findViewById(R.id.tvTmdbApiKey);
+        refreshTmdbSummary();
+
+        findViewById(R.id.llTmdbEnable).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            Hawk.put(HawkConfig.TMDB_ENHANCE_ENABLE, !Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true));
+            refreshTmdbSummary();
+        });
+        findViewById(R.id.llTmdbBackdrop).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            Hawk.put(HawkConfig.TMDB_BACKDROP_ENABLE, !Hawk.get(HawkConfig.TMDB_BACKDROP_ENABLE, true));
+            refreshTmdbSummary();
+        });
+        findViewById(R.id.llTmdbLogo).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            Hawk.put(HawkConfig.TMDB_LOGO_ENABLE, !Hawk.get(HawkConfig.TMDB_LOGO_ENABLE, true));
+            refreshTmdbSummary();
+        });
+        findViewById(R.id.llTmdbPosterFallback).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            Hawk.put(HawkConfig.TMDB_POSTER_FALLBACK, !Hawk.get(HawkConfig.TMDB_POSTER_FALLBACK, true));
+            refreshTmdbSummary();
+        });
+        findViewById(R.id.llTmdbApiHost).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            String cur = Hawk.get(HawkConfig.TMDB_API_HOST, "");
+            new SettingTextDialog(mActivity, "TMDB API 反代地址", cur, TmdbHelper.DEFAULT_API, value -> {
+                if (value.isEmpty()) Hawk.delete(HawkConfig.TMDB_API_HOST);
+                else Hawk.put(HawkConfig.TMDB_API_HOST, value);
+                TmdbHelper.get().syncConfigFromHawk();
+                refreshTmdbSummary();
+            }).show();
+        });
+        findViewById(R.id.llTmdbImgHost).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            String cur = Hawk.get(HawkConfig.TMDB_IMG_HOST, "");
+            new SettingTextDialog(mActivity, "TMDB 图片反代地址", cur, TmdbHelper.DEFAULT_IMG, value -> {
+                if (value.isEmpty()) Hawk.delete(HawkConfig.TMDB_IMG_HOST);
+                else Hawk.put(HawkConfig.TMDB_IMG_HOST, value);
+                TmdbHelper.get().syncConfigFromHawk();
+                refreshTmdbSummary();
+            }).show();
+        });
+        findViewById(R.id.llTmdbApiKey).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            String cur = Hawk.get(HawkConfig.TMDB_API_KEY, "");
+            new SettingTextDialog(mActivity, "TMDB API Key", cur, "留空使用内置默认 Key", value -> {
+                if (value.isEmpty()) Hawk.delete(HawkConfig.TMDB_API_KEY);
+                else Hawk.put(HawkConfig.TMDB_API_KEY, value);
+                TmdbHelper.get().syncConfigFromHawk();
+                refreshTmdbSummary();
+            }).show();
+        });
+        findViewById(R.id.llTmdbClearCache).setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            TmdbHelper.get().clearCache();
+            DoubanDetailHelper.get().clearCache();
+            Toast.makeText(mContext, "TMDB/豆瓣元数据缓存已清理", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private void refreshTmdbSummary() {
+        if (tvTmdbEnable == null) return;
+        tvTmdbEnable.setText(Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true) ? "开启" : "关闭");
+        tvTmdbBackdrop.setText(Hawk.get(HawkConfig.TMDB_BACKDROP_ENABLE, true) ? "开启" : "关闭");
+        tvTmdbLogo.setText(Hawk.get(HawkConfig.TMDB_LOGO_ENABLE, true) ? "开启" : "关闭");
+        tvTmdbPosterFallback.setText(Hawk.get(HawkConfig.TMDB_POSTER_FALLBACK, true) ? "开启" : "关闭");
+        String apiHost = Hawk.get(HawkConfig.TMDB_API_HOST, "");
+        String imgHost = Hawk.get(HawkConfig.TMDB_IMG_HOST, "");
+        String apiKey = Hawk.get(HawkConfig.TMDB_API_KEY, "");
+        tvTmdbApiHost.setText(apiHost == null || apiHost.trim().isEmpty() ? "默认" : apiHost.trim());
+        tvTmdbImgHost.setText(imgHost == null || imgHost.trim().isEmpty() ? "默认" : imgHost.trim());
+        tvTmdbApiKey.setText(apiKey == null || apiKey.trim().isEmpty() ? "内置默认" : "自定义");
+    }
+
     @Override
     public void onDestroyView() {
         super.onDestroyView();
-        SettingActivity.callback = null;
+        if (tabIndex == TAB_ALL || tabIndex == TAB_OTHER) {
+            SettingActivity.callback = null;
+        }
     }
 
     String getHomeRecName(int type) {

@@ -116,15 +116,22 @@ public class SettingActivity extends BaseActivity {
         homeRec = Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC);
         currentLiveApi = Hawk.get(HawkConfig.LIVE_API_URL, "");
         List<String> sortList = new ArrayList<>();
-        sortList.add("设置其他");
+        sortList.add("数据源与首页");
+        sortList.add("播放与解码");
+        sortList.add("视觉与TMDB");
+        sortList.add("搜索弹幕与系统");
         sortAdapter.setNewData(sortList);
         initViewPager();
     }
 
     private void initViewPager() {
-        fragments.add(ModelSettingFragment.newInstance());
+        fragments.add(ModelSettingFragment.newInstance(ModelSettingFragment.TAB_SOURCE));
+        fragments.add(ModelSettingFragment.newInstance(ModelSettingFragment.TAB_PLAYER));
+        fragments.add(ModelSettingFragment.newInstance(ModelSettingFragment.TAB_TMDB));
+        fragments.add(ModelSettingFragment.newInstance(ModelSettingFragment.TAB_OTHER));
         pageAdapter = new SettingPageAdapter(getSupportFragmentManager(), fragments);
         mViewPager.setAdapter(pageAdapter);
+        mViewPager.setOffscreenPageLimit(3);
         mViewPager.setCurrentItem(0);
     }
 

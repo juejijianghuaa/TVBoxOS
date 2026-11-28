@@ -65,14 +65,10 @@ public class HomeHotVodAdapter extends BaseQuickAdapter<Movie.Video, BaseViewHol
         }
 
         String pic = item.pic == null ? "" : item.pic.trim();
-        if (!TextUtils.isEmpty(pic)) {
-            if (ImgUtil.isBase64Image(pic)) {
-                ivThumb.setImageBitmap(ImgUtil.decodeBase64ToBitmap(pic));
-            } else {
-                ImgUtil.load(pic, ivThumb, AutoSizeUtils.mm2px(mContext, 10), AutoSizeUtils.mm2px(mContext, newWidth), AutoSizeUtils.mm2px(mContext, newHeight), item.name);
-            }
+        if (!TextUtils.isEmpty(pic) && ImgUtil.isBase64Image(pic)) {
+            ivThumb.setImageBitmap(ImgUtil.decodeBase64ToBitmap(pic));
         } else {
-            ivThumb.setImageDrawable(ImgUtil.createTextDrawable(item.name));
+            ImgUtil.loadPoster(pic, ivThumb, AutoSizeUtils.mm2px(mContext, 10), AutoSizeUtils.mm2px(mContext, newWidth), AutoSizeUtils.mm2px(mContext, newHeight), item.name, true);
         }
         applyStyleToImage(ivThumb);
     }

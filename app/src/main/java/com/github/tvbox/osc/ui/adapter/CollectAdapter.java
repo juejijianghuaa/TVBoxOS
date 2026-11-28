@@ -38,10 +38,6 @@ public class CollectAdapter extends BaseQuickAdapter<VodCollect, BaseViewHolder>
         tvYear.setText(source != null ? source.getName() : "");
 
         ImageView ivThumb = helper.getView(R.id.ivThumb);
-        if (!TextUtils.isEmpty(item.pic)) {
-            ImgUtil.load(item.pic, ivThumb, AutoSizeUtils.mm2px(mContext, 10), AutoSizeUtils.mm2px(mContext, ImgUtil.defaultWidth), AutoSizeUtils.mm2px(mContext, ImgUtil.defaultHeight), item.name);
-        } else {
-            ivThumb.setImageDrawable(ImgUtil.createTextDrawable(item.name));
-        }
+        ImgUtil.loadPoster(item.pic, ivThumb, AutoSizeUtils.mm2px(mContext, 10), AutoSizeUtils.mm2px(mContext, ImgUtil.defaultWidth), AutoSizeUtils.mm2px(mContext, ImgUtil.defaultHeight), item.name, true);
     }
 }

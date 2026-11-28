@@ -66,5 +66,12 @@ public class HawkConfig {
     public static final String DANMU_SIZE_SCALE = "danmu_size_scale";
     public static final String DANMU_RANDOM_COLOR = "danmu_random_color";
     public static final String DANMU_API = "danmu_api";
+    public static final String TMDB_ENHANCE_ENABLE = "tmdb_enhance_enable";
+    public static final String TMDB_BACKDROP_ENABLE = "tmdb_backdrop_enable";
+    public static final String TMDB_LOGO_ENABLE = "tmdb_logo_enable";
+    public static final String TMDB_POSTER_FALLBACK = "tmdb_poster_fallback";
+    public static final String TMDB_API_HOST = "tmdb_api_host";
+    public static final String TMDB_IMG_HOST = "tmdb_img_host";
+    public static final String TMDB_API_KEY = "tmdb_api_key";
     public static boolean hotVodDelete;
 }

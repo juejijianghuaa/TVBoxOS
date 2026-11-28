@@ -1,12 +1,19 @@
 package com.github.tvbox.osc.ui.fragment;
 
 import android.content.Context;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Html;
+import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.animation.BounceInterpolator;
+import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -16,6 +23,12 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.request.RequestOptions;
+import com.bumptech.glide.request.target.CustomTarget;
+import com.bumptech.glide.request.transition.Transition;
 import com.chad.library.adapter.base.BaseQuickAdapter;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.api.ApiConfig;
@@ -35,6 +48,7 @@ import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.ImgUtil;
 import com.github.tvbox.osc.util.LOG;
+import com.github.tvbox.osc.util.TmdbHelper;
 import com.github.tvbox.osc.viewmodel.SourceViewModel;
 import com.orhanobut.hawk.Hawk;
 import com.owen.tvrecyclerview.widget.TvRecyclerView;
@@ -43,7 +57,10 @@ import com.owen.tvrecyclerview.widget.V7LinearLayoutManager;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Stack;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -77,6 +94,26 @@ public class GridFragment extends BaseLazyFragment {
     private boolean pullRefreshReady = false;
     private int pullRefreshThreshold = 0;
     private View loadSirView = null;
+    private ImageView ivGridBackdrop;
+    private View vGridBackdropScrim;
+    private TextView tvGridBreadcrumb;
+    private TextView btnGridFilter;
+    private TextView tvGridFilterChips;
+    private View gridHeaderSpacer;
+    private TextView tvGridPageInfo;
+    private View llGridSpotlight;
+    private TextView tvSpotlightTitle;
+    private TextView tvSpotlightScore;
+    private TextView tvSpotlightMeta;
+    private TextView tvSpotlightDesc;
+
+    private final Handler backdropHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingBackdropRunnable;
+    private ExecutorService backdropExecutor;
+    private int backdropSeq = 0;
+    private String activeBackdropTitle = "";
+    private boolean hasGridBackdrop = false;
+    private final Stack<String> folderNameStack = new Stack<>();
 
     private static class GridInfo{
         public String sortID="";
@@ -115,19 +152,23 @@ public class GridFragment extends BaseLazyFragment {
 
     @Override
     protected void init() {
+        initCinemaOverlayViews();
         initView();
         initViewModel();
         initData();
     }
 
-    private void changeView(String id,Boolean isFolder){
-        if(isFolder){
-            this.sortData.flag =style==null?"1":"2"; // 修改sortData.flag
-        }else {
-            this.sortData.flag ="2"; // 修改sortData.flag
+    private void changeView(String id, Boolean isFolder, String folderTitle) {
+        if (!TextUtils.isEmpty(folderTitle)) {
+            folderNameStack.push(folderTitle);
+        }
+        if (isFolder) {
+            this.sortData.flag = style == null ? "1" : "2";
+        } else {
+            this.sortData.flag = "2";
         }
         initView();
-        this.sortData.id =id; // 修改sortData.id为新的ID
+        this.sortData.id = id;
         initViewModel();
         initData();
     }
@@ -156,6 +197,7 @@ public class GridFragment extends BaseLazyFragment {
     public boolean restoreView(){
         if(mGrids.empty()) return false;
         this.showSuccess();
+        if (!folderNameStack.isEmpty()) folderNameStack.pop();
         ((ViewGroup) mGridView.getParent()).removeView(this.mGridView); // 重父窗口移除当前控件
         GridInfo info = mGrids.pop();// 还原上次保存的控件
         this.sortData.id = info.sortID;
@@ -169,6 +211,7 @@ public class GridFragment extends BaseLazyFragment {
         this.mGridView.setVisibility(View.VISIBLE);
 //        if(this.focusedView != null){ this.focusedView.requestFocus(); }
         if(mGridView != null) mGridView.requestFocus();
+        updateHeaderStatus();
         return true;
     }
 
@@ -230,6 +273,7 @@ public class GridFragment extends BaseLazyFragment {
             @Override
             public void onItemSelected(TvRecyclerView parent, View itemView, int position) {
                 itemView.animate().scaleX(1.05f).scaleY(1.05f).setDuration(300).setInterpolator(new BounceInterpolator()).start();
+                onPosterFocused(position);
             }
 
             @Override
@@ -262,9 +306,9 @@ public class GridFragment extends BaseLazyFragment {
                     if( video.tag !=null && (video.tag.equals("folder") || video.tag.equals("cover"))){
                         focusedView = view;
                         if(("12".indexOf(getUITag()) != -1)){
-                            changeView(video.id,video.tag.equals("folder"));
+                            changeView(video.id,video.tag.equals("folder"), video.name);
                         }else {
-                            changeView(video.id,false);
+                            changeView(video.id,false, video.name);
                         }
                     }
                     else{
@@ -397,12 +441,14 @@ public class GridFragment extends BaseLazyFragment {
                         isLoad = true;
                         hasActionItems = hasActionVideo(absXml.movie.videoList);
                         gridAdapter.setNewData(absXml.movie.videoList);
+                        onPosterFocused(0);
                     } else {
                         hasActionItems = hasActionItems || hasActionVideo(absXml.movie.videoList);
                         gridAdapter.addData(absXml.movie.videoList);
                     }
                     page++;
                     maxPage = absXml.movie.pagecount;
+                    updateHeaderStatus();
                     if (maxPage>0 && page > maxPage) {
                         gridAdapter.loadMoreEnd();
                         gridAdapter.setEnableLoadMore(false);
@@ -451,6 +497,7 @@ public class GridFragment extends BaseLazyFragment {
         hasActionItems = false;
         scrollTop();
         toggleFilterColor();
+        updateHeaderStatus();
         sourceViewModel.getList(sortData, page);
     }
 
@@ -556,5 +603,255 @@ public class GridFragment extends BaseLazyFragment {
         if (isRequesting) return;
         page = 1;
         initData();
+    }
+
+    private void initCinemaOverlayViews() {
+        ivGridBackdrop = findViewById(R.id.ivGridBackdrop);
+        vGridBackdropScrim = findViewById(R.id.vGridBackdropScrim);
+        tvGridBreadcrumb = findViewById(R.id.tvGridBreadcrumb);
+        btnGridFilter = findViewById(R.id.btnGridFilter);
+        tvGridFilterChips = findViewById(R.id.tvGridFilterChips);
+        gridHeaderSpacer = findViewById(R.id.gridHeaderSpacer);
+        tvGridPageInfo = findViewById(R.id.tvGridPageInfo);
+        llGridSpotlight = findViewById(R.id.llGridSpotlight);
+        tvSpotlightTitle = findViewById(R.id.tvSpotlightTitle);
+        tvSpotlightScore = findViewById(R.id.tvSpotlightScore);
+        tvSpotlightMeta = findViewById(R.id.tvSpotlightMeta);
+        tvSpotlightDesc = findViewById(R.id.tvSpotlightDesc);
+
+        if (btnGridFilter != null) {
+            btnGridFilter.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    FastClickCheckUtil.check(v);
+                    showFilter();
+                }
+            });
+        }
+        updateHeaderStatus();
+    }
+
+    private void updateHeaderStatus() {
+        if (tvGridBreadcrumb != null) {
+            StringBuilder path = new StringBuilder();
+            if (sortData != null && !TextUtils.isEmpty(sortData.name)) {
+                path.append(sortData.name);
+            }
+            for (String folder : folderNameStack) {
+                if (!TextUtils.isEmpty(folder)) {
+                    if (path.length() > 0) path.append(" › ");
+                    path.append(folder);
+                }
+            }
+            tvGridBreadcrumb.setText(path.toString());
+        }
+
+        boolean hasFilters = sortData != null && sortData.filters != null && !sortData.filters.isEmpty();
+        int filterCount = hasFilters ? sortData.filterSelectCount() : 0;
+        if (btnGridFilter != null) {
+            btnGridFilter.setVisibility(hasFilters ? View.VISIBLE : View.GONE);
+            btnGridFilter.setText(filterCount > 0 ? "筛选 (" + filterCount + ")" : "筛选");
+        }
+
+        String filterSummary = buildSelectedFilterSummary();
+        if (tvGridFilterChips != null && gridHeaderSpacer != null) {
+            boolean showChips = !TextUtils.isEmpty(filterSummary);
+            tvGridFilterChips.setVisibility(showChips ? View.VISIBLE : View.GONE);
+            tvGridFilterChips.setText(filterSummary);
+            gridHeaderSpacer.setVisibility(showChips ? View.GONE : View.VISIBLE);
+        }
+
+        if (tvGridPageInfo != null) {
+            int loadedPage = Math.max(1, page - 1);
+            int totalCount = gridAdapter != null ? gridAdapter.getData().size() : 0;
+            if (!isLoad && totalCount == 0) {
+                tvGridPageInfo.setText("");
+            } else if (maxPage > 0) {
+                tvGridPageInfo.setText("第 " + loadedPage + "/" + maxPage + " 页 · " + totalCount + " 项");
+            } else if (totalCount > 0) {
+                tvGridPageInfo.setText("已加载 " + totalCount + " 项");
+            } else {
+                tvGridPageInfo.setText("");
+            }
+        }
+    }
+
+    private String buildSelectedFilterSummary() {
+        if (sortData == null || sortData.filters == null || sortData.filterSelect == null || sortData.filterSelect.isEmpty()) {
+            return "";
+        }
+        List<String> labels = new ArrayList<>();
+        for (MovieSort.SortFilter filter : sortData.filters) {
+            if (filter == null || filter.values == null) continue;
+            String selectedVal = sortData.filterSelect.get(filter.key);
+            if (TextUtils.isEmpty(selectedVal)) continue;
+            for (Map.Entry<String, String> entry : filter.values.entrySet()) {
+                if (selectedVal.equals(entry.getValue()) && !TextUtils.isEmpty(entry.getKey())) {
+                    labels.add(entry.getKey());
+                    break;
+                }
+            }
+        }
+        return TextUtils.join(" · ", labels);
+    }
+
+    private void onPosterFocused(int position) {
+        if (gridAdapter == null || llGridSpotlight == null) return;
+        List<Movie.Video> data = gridAdapter.getData();
+        if (position < 0 || position >= data.size()) return;
+        final Movie.Video video = data.get(position);
+        if (video == null || TextUtils.isEmpty(video.name)) return;
+
+        llGridSpotlight.setVisibility(View.VISIBLE);
+        tvSpotlightTitle.setText(video.name);
+        tvSpotlightScore.setVisibility(View.GONE);
+
+        List<String> metaParts = new ArrayList<>();
+        if (video.year > 0) metaParts.add(String.valueOf(video.year));
+        if (!TextUtils.isEmpty(video.area)) metaParts.add(video.area);
+        if (!TextUtils.isEmpty(video.type)) metaParts.add(video.type);
+        if (!TextUtils.isEmpty(video.note)) metaParts.add(video.note);
+        tvSpotlightMeta.setText(TextUtils.join(" · ", metaParts));
+
+        String cleanDes = cleanSpotlightText(video.des);
+        if (!TextUtils.isEmpty(cleanDes)) {
+            tvSpotlightDesc.setText(cleanDes);
+            tvSpotlightDesc.setVisibility(View.VISIBLE);
+        } else {
+            tvSpotlightDesc.setVisibility(View.GONE);
+        }
+
+        if ("folder".equals(video.tag) || video.action != null) {
+            return;
+        }
+        schedulePosterWallBackdrop(video);
+    }
+
+    private void schedulePosterWallBackdrop(final Movie.Video video) {
+        if (!Hawk.get(HawkConfig.TMDB_ENHANCE_ENABLE, true)) return;
+        if (pendingBackdropRunnable != null) {
+            backdropHandler.removeCallbacks(pendingBackdropRunnable);
+        }
+        final String targetName = video.name;
+        final String targetYear = video.year > 0 ? String.valueOf(video.year) : "";
+        pendingBackdropRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (!isAdded() || isHidden() || !currentVisibleState) return;
+                final int seq = ++backdropSeq;
+                if (backdropExecutor == null || backdropExecutor.isShutdown()) {
+                    backdropExecutor = Executors.newSingleThreadExecutor();
+                }
+                backdropExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        final JSONObject tmdb = TmdbHelper.get().getDetail(targetName, targetYear);
+                        if (seq != backdropSeq) return;
+                        backdropHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (seq != backdropSeq || !isAdded() || isHidden()) return;
+                                applySpotlightTmdbMeta(targetName, tmdb);
+                            }
+                        });
+                    }
+                });
+            }
+        };
+        backdropHandler.postDelayed(pendingBackdropRunnable, 340L);
+    }
+
+    private void applySpotlightTmdbMeta(String title, JSONObject tmdb) {
+        if (tmdb == null) {
+            if (hasGridBackdrop && !TmdbHelper.isSameTitle(activeBackdropTitle, title)) {
+                hideGridBackdrop();
+            }
+            return;
+        }
+        if (tvSpotlightTitle != null && TmdbHelper.isSameTitle(tvSpotlightTitle.getText() == null ? "" : tvSpotlightTitle.getText().toString(), title)) {
+            String score = tmdb.optString("score", "");
+            if (!TextUtils.isEmpty(score) && tvSpotlightScore != null) {
+                tvSpotlightScore.setText("★ " + score);
+                tvSpotlightScore.setVisibility(View.VISIBLE);
+            }
+            if (tvSpotlightDesc != null && tvSpotlightDesc.getVisibility() != View.VISIBLE) {
+                String tagline = tmdb.optString("tagline", "");
+                String overview = tmdb.optString("overview", "");
+                String line = !TextUtils.isEmpty(tagline) ? "“" + tagline + "”" : overview;
+                if (!TextUtils.isEmpty(line)) {
+                    tvSpotlightDesc.setText(line);
+                    tvSpotlightDesc.setVisibility(View.VISIBLE);
+                }
+            }
+        }
+
+        if (!Hawk.get(HawkConfig.TMDB_BACKDROP_ENABLE, true) || ivGridBackdrop == null) return;
+        String backdropUrl = tmdb.optString("backdrop", "");
+        if (TextUtils.isEmpty(backdropUrl)) {
+            hideGridBackdrop();
+            return;
+        }
+        if (hasGridBackdrop && TmdbHelper.isSameTitle(activeBackdropTitle, title)) {
+            return;
+        }
+        activeBackdropTitle = title;
+        final int seq = backdropSeq;
+        Glide.with(requireContext().getApplicationContext())
+                .load(ImgUtil.getImageModel(backdropUrl))
+                .apply(new RequestOptions()
+                        .format(DecodeFormat.PREFER_RGB_565)
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                        .centerCrop())
+                .into(new CustomTarget<Drawable>(1280, 720) {
+                    @Override
+                    public void onResourceReady(@NonNull Drawable resource, @Nullable Transition<? super Drawable> transition) {
+                        if (seq != backdropSeq || !isAdded() || ivGridBackdrop == null) return;
+                        boolean wasGone = !hasGridBackdrop;
+                        hasGridBackdrop = true;
+                        ivGridBackdrop.setImageDrawable(resource);
+                        ivGridBackdrop.setVisibility(View.VISIBLE);
+                        if (vGridBackdropScrim != null) vGridBackdropScrim.setVisibility(View.VISIBLE);
+                        if (wasGone) {
+                            ivGridBackdrop.setAlpha(0f);
+                            ivGridBackdrop.animate().alpha(1f).setDuration(280).start();
+                        }
+                    }
+
+                    @Override
+                    public void onLoadCleared(@Nullable Drawable placeholder) {
+                    }
+                });
+    }
+
+    private void hideGridBackdrop() {
+        hasGridBackdrop = false;
+        activeBackdropTitle = "";
+        if (ivGridBackdrop != null) ivGridBackdrop.setVisibility(View.GONE);
+        if (vGridBackdropScrim != null) vGridBackdropScrim.setVisibility(View.GONE);
+    }
+
+    private static String cleanSpotlightText(String raw) {
+        if (TextUtils.isEmpty(raw)) return "";
+        String text = raw.replaceAll("\\[a=cr:(?:\\{.*?\\}|\\[.*?\\])\\/](.*?)\\[/a]", "$1");
+        text = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                ? Html.fromHtml(text, Html.FROM_HTML_MODE_LEGACY).toString()
+                : Html.fromHtml(text).toString();
+        return text.replaceAll("\\s+", " ").trim();
+    }
+
+    @Override
+    protected void onFragmentPause() {
+        super.onFragmentPause();
+        backdropHandler.removeCallbacksAndMessages(null);
+    }
+
+    @Override
+    public void onDestroyView() {
+        backdropHandler.removeCallbacksAndMessages(null);
+        if (backdropExecutor != null) {
+            backdropExecutor.shutdownNow();
+            backdropExecutor = null;
+        }
+        super.onDestroyView();
     }
 }

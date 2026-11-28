@@ -25,6 +25,10 @@ public class RefreshEvent {
     public static final int TYPE_SET_DANMU_SETTINGS = 18;
     public static final int TYPE_DANMU_REFRESH = 19;
     public static final int TYPE_PLAY_QUALITY = 20;
+    public static final int TYPE_HOME_REC_UPDATE = 21;
+    public static final int TYPE_HOME_REC_CLEAR = 22;
+    public static final int TYPE_HOME_HOT_DELETE_EXIT = 23;
+    public static final int TYPE_HOME_HOT_SCROLL_TOP = 24;
     public int type;
     public Object obj;
 

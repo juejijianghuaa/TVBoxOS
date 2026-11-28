@@ -5,6 +5,7 @@ import static android.content.Context.UI_MODE_SERVICE;
 import android.app.Activity;
 import android.app.UiModeManager;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.telephony.TelephonyManager;
 import android.util.DisplayMetrics;
@@ -28,12 +29,20 @@ public class ScreenUtils {
 
     private static boolean checkIsPhone(Context context) {
         TelephonyManager telephonyManager = (TelephonyManager) context.getSystemService(Context.TELEPHONY_SERVICE);
-        return telephonyManager.getPhoneType() != TelephonyManager.PHONE_TYPE_NONE;
+        return telephonyManager != null && telephonyManager.getPhoneType() != TelephonyManager.PHONE_TYPE_NONE;
+    }
+
+    private static boolean hasTouchScreen(Context context) {
+        PackageManager pm = context.getPackageManager();
+        return pm != null && pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN);
     }
 
     public static boolean isTv(Context context) {
         UiModeManager uiModeManager = (UiModeManager) context.getSystemService(UI_MODE_SERVICE);
-        return uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION || (checkScreenLayoutIsTv(context) && !checkIsPhone(context));
+        if (uiModeManager != null && uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION) {
+            return true;
+        }
+        return !hasTouchScreen(context) && checkScreenLayoutIsTv(context) && !checkIsPhone(context);
     }
 
 
